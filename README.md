@@ -68,3 +68,10 @@ Direct device connection, email sending, Android/iOS apps, students and parents.
 ```
 npm test
 ```
+
+## Keep a folder on your computer up to date
+
+Double-click `scripts/sync-to-my-computer.bat` once (needs Git). It copies the code into
+`D:\WORK\SCHOOL TEACHERS PORTAL` and fetches changes from GitHub every 5 minutes.
+To stop it, run `schtasks /delete /tn SchoolPortalSync`.
+If you edit files in that folder yourself, updates may stop until the edits are committed or undone.
