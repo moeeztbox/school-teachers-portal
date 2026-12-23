@@ -1,0 +1,292 @@
+const root = document.getElementById('root');
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+let me = null;
+let settings = {};
+let tab = 'Home';
+let flash = null;
+
+// Build elements without innerHTML, so typed text can never run as code.
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat().filter((c) => c != null && c !== false));
+  return el;
+}
+
+async function api(path, body) {
+  const res = await fetch(`/api${path}`, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  return handle(res);
+}
+async function put(path, body) {
+  return handle(await fetch(`/api${path}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+}
+async function handle(res) {
+  const data = await res.json();
+  if (res.status === 401 && me) { me = null; render(); }
+  if (!res.ok) throw new Error(data.error);
+  return data;
+}
+
+// Run an action, show its result, then redraw the page.
+async function act(fn, done) {
+  try {
+    const result = await fn();
+    const message = typeof done === 'function' ? done(result) : done;
+    flash = message ? { text: message } : null;
+  } catch (e) {
+    flash = { text: e.message, error: true };
+  }
+  render();
+}
+
+const card = (title, ...body) => h('div', { class: 'card' }, h('h2', {}, title), ...body);
+const tag = (value) => (value ? h('span', { class: `tag ${value}` }, value) : '');
+const table = (heads, rows, empty = 'Nothing here yet.') =>
+  rows.length
+    ? h('table', {}, h('thead', {}, h('tr', {}, heads.map((t) => h('th', {}, t)))),
+        h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, c ?? '—'))))))
+    : h('p', {}, empty);
+const stat = (label, value) => h('div', { class: 'stat' }, h('b', {}, String(value)), label);
+const button = (label, onclick) => h('button', { class: 'small', type: 'button', onclick }, label);
+const field = (label, name, attrs = {}) => h('label', {}, label, h('input', { name, required: true, ...attrs }));
+const select = (label, name, options, value, attrs = {}) => {
+  const el = h('select', { name, ...attrs }, options.map(([v, t]) => h('option', { value: v }, t)));
+  if (value != null) el.value = value;
+  return h('label', {}, label, el);
+};
+const form = (submitLabel, fields, onsubmit) =>
+  h('form', { onsubmit: (e) => { e.preventDefault(); onsubmit(Object.fromEntries(new FormData(e.target)), e.target); } },
+    fields, h('button', {}, submitLabel));
+const now = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in local time
+const money = (n) => Number(n).toLocaleString();
+
+const is = (...roles) => roles.includes(me.role);
+let month = now().slice(0, 7);
+let selected = null; // staff member being viewed by admin / HR / accounts
+
+async function staffPicker(...roles) {
+  if (!is(...roles)) return { id: me.id, node: null };
+  const users = (await api('/users')).filter((u) => u.active);
+  const id = users.some((u) => u.id === selected) ? selected : me.id;
+  const node = select('Staff member', 'staff', users.map((u) => [u.id, `${u.name} (${u.employee_code})`]), id, {
+    onchange: (e) => { selected = Number(e.target.value); render(); },
+  });
+  return { id, node };
+}
+const monthPicker = () =>
+  h('label', {}, 'Month', h('input', { type: 'month', value: month, onchange: (e) => { month = e.target.value || month; render(); } }));
+
+const pages = {
+  async Home() {
+    const [att, leave, news, lessons] = await Promise.all([
+      api(`/attendance?month=${now().slice(0, 7)}`), api('/leaves'), api('/notices'), api('/timetable'),
+    ]);
+    const todayRow = att.days.find((d) => d.date === now()) || {};
+    const classes = lessons.filter((l) => l.day === new Date().getDay());
+    return [
+      h('div', { class: 'stats' },
+        stat('Came today', todayRow.in || '—'), stat('Present this month', att.summary.present),
+        stat('Late this month', att.summary.late), stat('Absent this month', att.summary.absent),
+        stat('Paid leaves left', leave.balances.filter((b) => b.paid).reduce((n, b) => n + b.left, 0))),
+      card("Today's classes", table(['Period', 'Subject', 'Class', 'Room'],
+        classes.map((l) => [l.period, l.subject, l.class_name, l.room]), 'No classes today.')),
+      card('Notices', table(['Date', 'Title', 'Message'], news.notices.slice(0, 5).map((n) => [n.date, n.title, n.body]))),
+    ];
+  },
+
+  async Attendance() {
+    const who = await staffPicker('admin', 'hr', 'accounts');
+    const att = await api(`/attendance?month=${month}&user=${who.id}`);
+    return [
+      card('Attendance', h('form', {}, who.node, monthPicker())),
+      h('div', { class: 'stats' }, stat('Present', att.summary.present), stat('Late', att.summary.late),
+        stat('Absent', att.summary.absent), stat('On leave', att.summary.leave)),
+      card('Daily record', table(['Date', 'Day', 'Came', 'Left', 'Status', 'Note'],
+        att.days.map((d) => [d.date, DAYS[new Date(`${d.date}T00:00`).getDay()], d.in, d.out, tag(d.status), d.note || ' ']))),
+      is('admin', 'hr') && card('Correct or add a time', form('Add', [
+        field('Date', 'date', { type: 'date', max: now() }), field('Time', 'time', { type: 'time' }),
+      ], (v) => act(() => api('/attendance/punch', { ...v, user_id: who.id }), 'Time added.'))),
+      is('admin', 'hr') && card('Upload device file (CSV)',
+        h('p', {}, 'Columns: employee_code, datetime. In Excel choose "Save As → CSV". Dates like 05/03/2026 are read as day/month/year.'),
+        form('Upload', [field('CSV file', 'file', { type: 'file', accept: '.csv,.txt' })], async (v) =>
+          act(async () => api('/attendance/import', { csv: await v.file.text() }), (r) =>
+            [`Added ${r.added}, already there ${r.duplicates}, problems ${r.errors.length}.`, ...r.errors.slice(0, 10)].join('\n')))),
+    ];
+  },
+
+  async Leaves() {
+    const mine = await api('/leaves');
+    const everyone = is('admin', 'hr') ? await api('/leaves/all') : [];
+    const decide = (id, status) => act(() => api(`/leaves/${id}/decide`, { status }), `Request ${status}.`);
+    return [
+      h('div', { class: 'stats' }, mine.balances.map((b) => stat(`${b.name} left (used ${b.used} of ${b.total})`, b.left))),
+      card('Apply for leave', form('Apply', [
+        select('Type', 'type_id', mine.balances.map((b) => [b.id, b.name])),
+        field('From', 'from_date', { type: 'date' }), field('To', 'to_date', { type: 'date' }),
+        field('Reason', 'reason', { required: false }),
+      ], (v) => act(() => api('/leaves', v), 'Request sent.'))),
+      card('My requests', table(['Type', 'From', 'To', 'Days', 'Status', ''], mine.leaves.map((l) => [
+        l.type, l.from_date, l.to_date, l.days, tag(l.status),
+        l.status === 'pending' ? button('Cancel', () => act(() => api(`/leaves/${l.id}/cancel`, {}), 'Cancelled.')) : ' ',
+      ]))),
+      is('admin', 'hr') && card('Staff requests', table(['Staff', 'Type', 'From', 'To', 'Days', 'Reason', 'Status', ''],
+        everyone.map((l) => [l.staff, l.type, l.from_date, l.to_date, l.days, l.reason || ' ', tag(l.status),
+          l.status === 'pending' ? [button('Approve', () => decide(l.id, 'approved')), button('Reject', () => decide(l.id, 'rejected'))] : ' ']))),
+    ];
+  },
+
+  async Timetable() {
+    const who = await staffPicker('admin', 'hr');
+    const lessons = await api(`/timetable?user=${who.id}`);
+    return [
+      who.node && card('Timetable', h('form', {}, who.node)),
+      card('Weekly periods', table(['Day', 'Period', 'Subject', 'Class', 'Room', ''], lessons.map((l) => [
+        DAYS[l.day], l.period, l.subject, l.class_name, l.room || ' ',
+        is('admin', 'hr') ? button('Remove', () => act(() => api(`/timetable/${l.id}/delete`, {}), 'Removed.')) : ' ',
+      ]), 'No periods yet.')),
+      is('admin', 'hr') && card('Add a period', form('Add', [
+        select('Day', 'day', DAYS.map((d, i) => [i, d]), 1), field('Period', 'period', { type: 'number', min: 1, max: 12 }),
+        field('Subject', 'subject'), field('Class', 'class_name'), field('Room', 'room', { required: false }),
+      ], (v) => act(() => api('/timetable', { ...v, user_id: who.id }), 'Added.'))),
+    ];
+  },
+
+  async Salary() {
+    const who = await staffPicker('admin', 'accounts');
+    const data = await api(`/payslips?user=${who.id}`);
+    const s = data.structure || { basic: 0, allowances: 0, deductions: 0 };
+    return [
+      who.node && card('Salary', h('form', {}, who.node)),
+      card('Payslips', table(['Month', 'Basic', 'Allowances', 'Deductions', 'Unpaid leave', 'Absent days', 'Net pay'],
+        data.payslips.map((p) => [p.month, money(p.basic), money(p.allowances), money(p.deductions),
+          `${p.unpaid_days} day(s): ${money(p.leave_deduction)}`, p.absent_days, h('b', {}, money(p.net))]), 'No payslips yet.'),
+        h('p', {}, button('Print / save as PDF', () => window.print()))),
+      is('admin', 'accounts') && card('Monthly salary of this staff member', form('Save', [
+        field('Basic', 'basic', { type: 'number', min: 0, value: s.basic }),
+        field('Allowances', 'allowances', { type: 'number', min: 0, value: s.allowances }),
+        field('Deductions', 'deductions', { type: 'number', min: 0, value: s.deductions }),
+      ], (v) => act(() => api('/salary', { ...v, user_id: who.id }), 'Saved.'))),
+      is('admin', 'accounts') && card('Generate payslips for everyone', form('Generate', [
+        field('Month', 'month', { type: 'month', value: month, max: now().slice(0, 7) }),
+      ], (v) => act(() => api('/payslips/generate', v), (r) => `Generated ${r.generated} payslip(s).`))),
+    ];
+  },
+
+  async Notices() {
+    const data = await api('/notices');
+    return [
+      card('Notices', table(['Date', 'Title', 'Message', ''], data.notices.map((n) => [n.date, n.title, n.body,
+        is('admin', 'hr') ? button('Delete', () => act(() => api(`/notices/${n.id}/delete`, {}), 'Deleted.')) : ' ']))),
+      card('Holidays', table(['Date', 'Name'], data.holidays.map((d) => [d.date, d.name]))),
+      is('admin', 'hr') && card('Post a notice', form('Post', [field('Title', 'title'), field('Message', 'body')],
+        (v) => act(() => api('/notices', v), 'Posted.'))),
+      is('admin', 'hr') && card('Add a holiday', form('Add', [field('Date', 'date', { type: 'date' }), field('Name', 'name')],
+        (v) => act(() => api('/holidays', v), 'Added.'))),
+    ];
+  },
+
+  async Staff() {
+    const users = await api('/users');
+    const editable = (u) => me.role === 'admin' || (me.role === 'hr' && u.role === 'teacher');
+    const roles = (me.role === 'admin' ? ['teacher', 'hr', 'accounts', 'admin'] : ['teacher']).map((r) => [r, r]);
+    const showPassword = (r) => `Temporary password: ${r.temporaryPassword}\nGive it to the staff member now. It is shown only once.`;
+    const fields = (u = {}) => [
+      field('Employee code (ID on the device)', 'employee_code', { value: u.employee_code }),
+      field('Name', 'name', { value: u.name }), field('Email', 'email', { type: 'email', value: u.email }),
+      select('Role', 'role', roles, u.role || 'teacher'),
+      field('Designation', 'designation', { required: false, value: u.designation }),
+      field('Phone', 'phone', { required: false, value: u.phone }),
+      field('Joining date', 'joining_date', { type: 'date', value: u.joining_date || now() }),
+    ];
+    const editBox = h('div');
+    const edit = (u) => {
+      editBox.replaceChildren(card(`Edit ${u.name}`, form('Save changes', fields(u),
+        (v) => act(() => put(`/users/${u.id}`, v), 'Saved.'))));
+      editBox.scrollIntoView();
+    };
+    return [
+      card('Staff', table(['Code', 'Name', 'Email', 'Role', 'Status', ''], users.map((u) => [
+        u.employee_code, u.name, u.email, u.role, tag(u.active ? 'active' : 'inactive'),
+        editable(u) ? [
+          button('Edit', () => edit(u)),
+          u.id !== me.id && button(u.active ? 'Remove' : 'Restore', () => {
+            if (!u.active || confirm(`Remove ${u.name}? They will not be able to sign in.`)) {
+              act(() => api(`/users/${u.id}/active`, { active: !u.active }), u.active ? 'Removed.' : 'Restored.');
+            }
+          }),
+          u.id !== me.id && button('Reset password', () => {
+            if (confirm(`Reset the password of ${u.name}?`)) act(() => api(`/users/${u.id}/reset-password`, {}), showPassword);
+          }),
+        ] : ' ',
+      ]))),
+      is('admin', 'hr') && editBox,
+      is('admin', 'hr') && card('Add a staff member', form('Add', fields(), (v) => act(() => api('/users', v), showPassword))),
+    ];
+  },
+
+  async Settings() {
+    return [card('School settings', form('Save', [
+      field('School name', 'school_name', { value: settings.school_name }),
+      field('Start time', 'start_time', { type: 'time', value: settings.start_time }),
+      field('End time', 'end_time', { type: 'time', value: settings.end_time }),
+      field('Late after (grace minutes)', 'grace_minutes', { type: 'number', min: 0, max: 59, value: settings.grace_minutes }),
+      field('Weekly off (0 = Sunday)', 'weekly_off', { required: false, value: settings.weekly_off }),
+    ], (v) => act(() => api('/settings', v), 'Saved.')))];
+  },
+
+  async Password() {
+    return [card('Change password', form('Change password', [
+      field('Current password', 'current', { type: 'password', autocomplete: 'current-password' }),
+      field('New password (8 or more)', 'next', { type: 'password', minlength: 8, autocomplete: 'new-password' }),
+    ], (v) => act(async () => { await api('/password', v); tab = 'Home'; }, 'Password changed.')))];
+  },
+};
+
+function loginPage() {
+  return h('main', { class: 'login' }, message(), card('Staff Portal sign in', form('Sign in', [
+    field('Email', 'email', { type: 'email', autocomplete: 'username' }),
+    field('Password', 'password', { type: 'password', autocomplete: 'current-password' }),
+  ], (v) => act(async () => { await api('/login', v); tab = 'Home'; }))));
+}
+const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
+
+let drawing = 0;
+async function render() {
+  const mine = ++drawing;
+  try {
+    ({ user: me, settings } = await api('/me'));
+  } catch {
+    me = null;
+  }
+  if (mine !== drawing) return;
+  if (!me) { selected = null; root.replaceChildren(loginPage()); flash = null; return; }
+
+  const tabs = ['Home', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
+    is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Password'].filter(Boolean);
+  if (me.must_change_password) tab = 'Password';
+  else if (!tabs.includes(tab)) tab = 'Home';
+
+  let content;
+  try {
+    content = await pages[tab]();
+  } catch (e) {
+    content = [h('div', { class: 'message error' }, e.message)];
+  }
+  if (mine !== drawing) return;
+  root.replaceChildren(
+    h('header', {}, h('h1', {}, settings.school_name), h('div', {}, `${me.name} · ${me.role} `,
+      button('Sign out', () => act(async () => { await api('/logout', {}); me = null; })))),
+    h('nav', {}, (me.must_change_password ? ['Password'] : tabs).map((t) =>
+      h('button', { class: t === tab ? 'on' : '', onclick: () => { tab = t; selected = null; render(); } }, t))),
+    h('main', {}, message(),
+      me.must_change_password ? h('div', { class: 'message' }, 'Please choose your own password to continue.') : null,
+      content.filter(Boolean)),
+  );
+  flash = null;
+}
+render();

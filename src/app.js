@@ -1,0 +1,392 @@
+const express = require('express');
+const path = require('node:path');
+const crypto = require('node:crypto');
+const { getSettings } = require('./db');
+const auth = require('./auth');
+const lib = require('./lib');
+const { fail } = lib;
+
+const ROLES = ['admin', 'hr', 'accounts', 'teacher'];
+const MAX_FAILS = 5;
+const LOCK_MS = 10 * 60 * 1000;
+
+const publicUser = ({ password_hash, ...u }) => u;
+const text = (value, label, max = 200) => {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (!v) fail(`${label} is required.`);
+  if (v.length > max) fail(`${label} is too long.`);
+  return v;
+};
+const optional = (value, max = 200) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
+const money = (value, label) => {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 1e9) fail(`${label} must be a whole number, 0 or more.`);
+  return n;
+};
+const tempPassword = () => crypto.randomBytes(9).toString('base64url');
+
+function createApp(db) {
+  const app = express();
+  const attempts = new Map();
+
+  app.disable('x-powered-by');
+  app.use((req, res, next) => {
+    res.set({
+      'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+      'X-Content-Type-Options': 'nosniff',
+    });
+    next();
+  });
+  app.use(express.static(path.join(__dirname, '..', 'public')));
+
+  const api = express.Router();
+  app.use('/api', api);
+  api.use((req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    // Other websites cannot send JSON here without permission, which blocks forged requests.
+    if (req.method !== 'GET' && !req.is('application/json')) return res.status(415).json({ error: 'Send JSON.' });
+    next();
+  });
+  api.use(express.json({ limit: '2mb' }));
+
+  const get = (sql, ...p) => db.prepare(sql).get(...p);
+  const all = (sql, ...p) => db.prepare(sql).all(...p);
+  const run = (sql, ...p) => db.prepare(sql).run(...p);
+  const findUser = (id) => get('SELECT * FROM users WHERE id = ?', Number(id)) || fail('Staff member not found.', 404);
+  const allow = (...roles) => (req, res, next) =>
+    roles.includes(req.user.role) ? next() : res.status(403).json({ error: 'You are not allowed to do this.' });
+  const monthOf = (req) => {
+    const month = req.query.month || lib.today().slice(0, 7);
+    return lib.isMonth(month) ? month : fail('Month must look like 2026-03.');
+  };
+  // Own records by default; the listed roles may ask for someone else's with ?user=ID.
+  const target = (req, ...roles) => {
+    if (!req.query.user || Number(req.query.user) === req.user.id) return req.user;
+    if (!roles.includes(req.user.role)) fail('You are not allowed to see this.', 403);
+    return findUser(req.query.user);
+  };
+
+  // ---------- login ----------
+  api.post('/login', (req, res) => {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const password = String(req.body?.password || '');
+    const key = `${req.ip}|${email}`;
+    const entry = attempts.get(key);
+    if (entry && entry.count >= MAX_FAILS && Date.now() - entry.last < LOCK_MS) {
+      fail('Too many wrong attempts. Try again in 10 minutes.', 429);
+    }
+    const user = get('SELECT * FROM users WHERE email = ? AND active = 1', email);
+    if (!user || !auth.verifyPassword(password, user.password_hash)) {
+      attempts.set(key, { count: (entry && Date.now() - entry.last < LOCK_MS ? entry.count : 0) + 1, last: Date.now() });
+      fail('Wrong email or password.', 401);
+    }
+    attempts.delete(key);
+    const token = auth.createSession(db, user.id);
+    res.cookie('session', token, {
+      httpOnly: true,
+      sameSite: 'strict',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: auth.SESSION_MS,
+    });
+    res.json({ token, user: publicUser(user) });
+  });
+
+  api.use((req, res, next) => {
+    req.token = auth.readToken(req);
+    req.user = auth.userForToken(db, req.token);
+    if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
+    next();
+  });
+
+  api.post('/logout', (req, res) => {
+    run('DELETE FROM sessions WHERE token_hash = ?', auth.sha256(req.token));
+    res.clearCookie('session').json({ ok: true });
+  });
+  api.get('/me', (req, res) => res.json({ user: publicUser(req.user), settings: getSettings(db) }));
+  api.post('/password', (req, res) => {
+    const { current, next: password } = req.body;
+    if (!auth.verifyPassword(String(current || ''), req.user.password_hash)) fail('Current password is wrong.');
+    if (typeof password !== 'string' || password.length < 8) fail('New password needs at least 8 characters.');
+    if (password === current) fail('New password must be different.');
+    run('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?', auth.hashPassword(password), req.user.id);
+    run('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?', req.user.id, auth.sha256(req.token));
+    res.json({ ok: true });
+  });
+
+  // Nothing else works until a temporary password has been replaced.
+  api.use((req, res, next) =>
+    req.user.must_change_password ? res.status(403).json({ error: 'Change your password first.' }) : next(),
+  );
+
+  // ---------- staff ----------
+  // HR manages teachers only; the admin manages everyone.
+  const canManage = (actor, role) => actor.role === 'admin' || (actor.role === 'hr' && role === 'teacher');
+  const userFields = (body) => {
+    const u = {
+      employee_code: text(body.employee_code, 'Employee code', 30),
+      name: text(body.name, 'Name', 100),
+      email: text(body.email, 'Email', 150).toLowerCase(),
+      role: ROLES.includes(body.role) ? body.role : fail('Choose a role.'),
+      designation: optional(body.designation, 100),
+      phone: optional(body.phone, 30),
+      joining_date: lib.isDate(body.joining_date) ? body.joining_date : fail('Joining date is required.'),
+    };
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)) fail('Email is not valid.');
+    return u;
+  };
+  const unique = (fn) => {
+    try {
+      return fn();
+    } catch (e) {
+      if (/UNIQUE/.test(e.message)) fail('That email or employee code is already used.');
+      throw e;
+    }
+  };
+
+  api.get('/users', allow('admin', 'hr', 'accounts'), (req, res) =>
+    res.json(all('SELECT * FROM users ORDER BY active DESC, name').map(publicUser)),
+  );
+  api.post('/users', allow('admin', 'hr'), (req, res) => {
+    const u = userFields(req.body);
+    if (!canManage(req.user, u.role)) fail('HR can only add teachers.', 403);
+    const password = tempPassword();
+    unique(() =>
+      run(
+        `INSERT INTO users (employee_code, name, email, role, designation, phone, joining_date, password_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        ...Object.values(u), auth.hashPassword(password),
+      ),
+    );
+    res.status(201).json({ temporaryPassword: password });
+  });
+  const managed = (req) => {
+    const user = findUser(req.params.id);
+    if (!canManage(req.user, user.role)) fail('You cannot change this account.', 403);
+    return user;
+  };
+  api.put('/users/:id', allow('admin', 'hr'), (req, res) => {
+    const user = managed(req);
+    const u = userFields(req.body);
+    if (!canManage(req.user, u.role)) fail('HR cannot give this role.', 403);
+    if (user.id === req.user.id && u.role !== user.role) fail('You cannot change your own role.');
+    unique(() =>
+      run(
+        `UPDATE users SET employee_code = ?, name = ?, email = ?, role = ?, designation = ?, phone = ?, joining_date = ?
+         WHERE id = ?`,
+        ...Object.values(u), user.id,
+      ),
+    );
+    res.json({ ok: true });
+  });
+  // "Remove" means deactivate, so that old attendance and salary records stay.
+  api.post('/users/:id/active', allow('admin', 'hr'), (req, res) => {
+    const user = managed(req);
+    if (user.id === req.user.id) fail('You cannot deactivate yourself.');
+    run('UPDATE users SET active = ? WHERE id = ?', req.body.active ? 1 : 0, user.id);
+    run('DELETE FROM sessions WHERE user_id = ?', user.id);
+    res.json({ ok: true });
+  });
+  api.post('/users/:id/reset-password', allow('admin', 'hr'), (req, res) => {
+    const user = managed(req);
+    if (user.id === req.user.id) fail('Use "Change password" for your own account.');
+    const password = tempPassword();
+    run('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?', auth.hashPassword(password), user.id);
+    run('DELETE FROM sessions WHERE user_id = ?', user.id);
+    res.json({ temporaryPassword: password });
+  });
+
+  // ---------- attendance ----------
+  api.get('/attendance', (req, res) =>
+    res.json(lib.attendanceFor(db, target(req, 'admin', 'hr', 'accounts'), monthOf(req))),
+  );
+  api.post('/attendance/import', allow('admin', 'hr'), (req, res) =>
+    res.json(lib.importPunches(db, text(req.body.csv, 'File', 2_000_000))),
+  );
+  api.post('/attendance/punch', allow('admin', 'hr'), (req, res) => {
+    const user = findUser(req.body.user_id);
+    const { date, time } = req.body;
+    if (!lib.isDate(date) || !lib.isTime(time)) fail('Give a valid date and time.');
+    if (date > lib.today()) fail('The date is in the future.');
+    if (user.id === req.user.id && req.user.role !== 'admin') fail('Ask the admin to correct your own attendance.', 403);
+    run("INSERT OR IGNORE INTO punches (user_id, date, time, source) VALUES (?, ?, ?, 'manual')", user.id, date, time);
+    res.json({ ok: true });
+  });
+
+  // ---------- leaves ----------
+  const balances = (userId, year) =>
+    all(
+      `SELECT t.id, t.name, t.days_per_year AS total, t.paid,
+         COALESCE(SUM(CASE WHEN l.status = 'approved' THEN l.days END), 0) AS used,
+         COALESCE(SUM(CASE WHEN l.status = 'pending' THEN l.days END), 0) AS pending
+       FROM leave_types t
+       LEFT JOIN leaves l ON l.type_id = t.id AND l.user_id = ? AND l.from_date LIKE ?
+       GROUP BY t.id ORDER BY t.id`,
+      userId, `${year}-%`,
+    ).map((b) => ({ ...b, left: b.total - b.used }));
+  const leaveList = `SELECT l.*, t.name AS type, u.name AS staff FROM leaves l
+    JOIN leave_types t ON t.id = l.type_id JOIN users u ON u.id = l.user_id`;
+
+  api.get('/leaves', (req, res) => {
+    const user = target(req, 'admin', 'hr');
+    res.json({
+      balances: balances(user.id, lib.today().slice(0, 4)),
+      leaves: all(`${leaveList} WHERE l.user_id = ? ORDER BY l.from_date DESC`, user.id),
+    });
+  });
+  api.get('/leaves/all', allow('admin', 'hr'), (req, res) =>
+    res.json(all(`${leaveList} ORDER BY l.status = 'pending' DESC, l.from_date DESC LIMIT 200`)),
+  );
+  api.post('/leaves', (req, res) => {
+    const { from_date: from, to_date: to } = req.body;
+    if (!lib.isDate(from) || !lib.isDate(to) || to < from) fail('Choose valid dates.');
+    if (from.slice(0, 4) !== to.slice(0, 4)) fail('Apply separately for each year.');
+    const type = balances(req.user.id, from.slice(0, 4)).find((b) => b.id === Number(req.body.type_id));
+    if (!type) fail('Choose a leave type.');
+    const cal = lib.calendar(db);
+    const days = lib.datesBetween(from, to).filter(cal.isWorkingDay).length;
+    if (!days) fail('These dates are all holidays.');
+    if (get(
+      "SELECT 1 FROM leaves WHERE user_id = ? AND status IN ('pending','approved') AND from_date <= ? AND to_date >= ?",
+      req.user.id, to, from,
+    )) fail('You already have a leave request for these dates.');
+    if (days > type.left - type.pending) fail(`Not enough ${type.name} leave left.`);
+    run(
+      'INSERT INTO leaves (user_id, type_id, from_date, to_date, days, reason) VALUES (?, ?, ?, ?, ?, ?)',
+      req.user.id, type.id, from, to, days, optional(req.body.reason, 500),
+    );
+    res.status(201).json({ ok: true });
+  });
+  api.post('/leaves/:id/cancel', (req, res) => {
+    const done = run(
+      "UPDATE leaves SET status = 'cancelled' WHERE id = ? AND user_id = ? AND status = 'pending'",
+      Number(req.params.id), req.user.id,
+    );
+    if (!done.changes) fail('Only your own pending request can be cancelled.');
+    res.json({ ok: true });
+  });
+  api.post('/leaves/:id/decide', allow('admin', 'hr'), (req, res) => {
+    const status = ['approved', 'rejected'].includes(req.body.status) ? req.body.status : fail('Approve or reject.');
+    const leave = get('SELECT * FROM leaves WHERE id = ?', Number(req.params.id)) || fail('Request not found.', 404);
+    if (leave.status !== 'pending') fail('This request was already decided.');
+    if (leave.user_id === req.user.id && req.user.role !== 'admin') fail('You cannot decide your own leave.', 403);
+    run('UPDATE leaves SET status = ?, decided_by = ? WHERE id = ?', status, req.user.id, leave.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- timetable ----------
+  api.get('/timetable', (req, res) => {
+    const user = target(req, 'admin', 'hr');
+    res.json(all('SELECT * FROM timetable WHERE user_id = ? ORDER BY day, period', user.id));
+  });
+  api.post('/timetable', allow('admin', 'hr'), (req, res) => {
+    const user = findUser(req.body.user_id);
+    const day = Number(req.body.day);
+    const period = Number(req.body.period);
+    if (!Number.isInteger(day) || day < 0 || day > 6) fail('Choose a day.');
+    if (!Number.isInteger(period) || period < 1 || period > 12) fail('Period must be 1 to 12.');
+    const subject = text(req.body.subject, 'Subject', 60);
+    const className = text(req.body.class_name, 'Class', 30);
+    try {
+      run(
+        'INSERT INTO timetable (user_id, day, period, subject, class_name, room) VALUES (?, ?, ?, ?, ?, ?)',
+        user.id, day, period, subject, className, optional(req.body.room, 30),
+      );
+    } catch (e) {
+      if (/UNIQUE/.test(e.message)) fail('Clash: this teacher or class is already busy in that period.');
+      throw e;
+    }
+    res.status(201).json({ ok: true });
+  });
+  api.post('/timetable/:id/delete', allow('admin', 'hr'), (req, res) => {
+    run('DELETE FROM timetable WHERE id = ?', Number(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // ---------- salary (admin and accounts only, apart from your own payslips) ----------
+  api.get('/payslips', (req, res) => {
+    const user = target(req, 'admin', 'accounts');
+    res.json({
+      structure: get('SELECT basic, allowances, deductions FROM salaries WHERE user_id = ?', user.id) || null,
+      payslips: all('SELECT * FROM payslips WHERE user_id = ? ORDER BY month DESC', user.id),
+    });
+  });
+  api.post('/salary', allow('admin', 'accounts'), (req, res) => {
+    const user = findUser(req.body.user_id);
+    run(
+      `INSERT INTO salaries VALUES (?, ?, ?, ?) ON CONFLICT (user_id)
+       DO UPDATE SET basic = excluded.basic, allowances = excluded.allowances, deductions = excluded.deductions`,
+      user.id, money(req.body.basic, 'Basic'), money(req.body.allowances, 'Allowances'), money(req.body.deductions, 'Deductions'),
+    );
+    res.json({ ok: true });
+  });
+  // Unpaid leave costs basic / 30 per day. Absent days are shown but not deducted automatically.
+  api.post('/payslips/generate', allow('admin', 'accounts'), (req, res) => {
+    const { month } = req.body;
+    if (!lib.isMonth(month)) fail('Choose a month.');
+    if (month > lib.today().slice(0, 7)) fail('That month has not started yet.');
+    const cal = lib.calendar(db);
+    const inMonth = new Set(lib.monthDates(month));
+    const staff = all('SELECT u.*, s.basic, s.allowances, s.deductions FROM users u JOIN salaries s ON s.user_id = u.id WHERE u.active = 1');
+    let generated = 0;
+    for (const u of staff) {
+      if (u.joining_date.slice(0, 7) > month) continue;
+      const unpaid = all(
+        `SELECT l.from_date, l.to_date FROM leaves l JOIN leave_types t ON t.id = l.type_id
+         WHERE l.user_id = ? AND l.status = 'approved' AND t.paid = 0`, u.id,
+      ).flatMap((l) => lib.datesBetween(l.from_date, l.to_date))
+        .filter((d) => inMonth.has(d) && cal.isWorkingDay(d)).length;
+      const leaveDeduction = Math.round((u.basic / 30) * unpaid);
+      const net = Math.max(0, u.basic + u.allowances - u.deductions - leaveDeduction);
+      run(
+        `INSERT OR REPLACE INTO payslips
+         (user_id, month, basic, allowances, deductions, unpaid_days, absent_days, leave_deduction, net)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        u.id, month, u.basic, u.allowances, u.deductions, unpaid,
+        lib.attendanceFor(db, u, month).summary.absent, leaveDeduction, net,
+      );
+      generated++;
+    }
+    res.json({ generated });
+  });
+
+  // ---------- notices, holidays, settings ----------
+  api.get('/notices', (req, res) =>
+    res.json({
+      notices: all('SELECT * FROM notices ORDER BY id DESC LIMIT 50'),
+      holidays: all('SELECT * FROM holidays WHERE date >= ? ORDER BY date', `${lib.today().slice(0, 4)}-01-01`),
+    }),
+  );
+  api.post('/notices', allow('admin', 'hr'), (req, res) => {
+    run('INSERT INTO notices (title, body, date) VALUES (?, ?, ?)',
+      text(req.body.title, 'Title', 150), text(req.body.body, 'Message', 2000), lib.today());
+    res.status(201).json({ ok: true });
+  });
+  api.post('/notices/:id/delete', allow('admin', 'hr'), (req, res) => {
+    run('DELETE FROM notices WHERE id = ?', Number(req.params.id));
+    res.json({ ok: true });
+  });
+  api.post('/holidays', allow('admin', 'hr'), (req, res) => {
+    if (!lib.isDate(req.body.date)) fail('Choose a date.');
+    run('INSERT OR REPLACE INTO holidays VALUES (?, ?)', req.body.date, text(req.body.name, 'Name', 100));
+    res.status(201).json({ ok: true });
+  });
+  api.post('/settings', allow('admin'), (req, res) => {
+    const { school_name, start_time, end_time, grace_minutes, weekly_off } = req.body;
+    if (!lib.isTime(start_time) || !lib.isTime(end_time)) fail('Times must look like 08:00.');
+    if (!/^([0-5]?\d)$/.test(String(grace_minutes))) fail('Grace minutes must be 0 to 59.');
+    if (!/^([0-6](,[0-6])*)?$/.test(String(weekly_off))) fail('Weekly off: numbers 0 (Sunday) to 6, separated by commas.');
+    const values = { school_name: text(school_name, 'School name', 100), start_time, end_time, grace_minutes, weekly_off };
+    for (const [k, v] of Object.entries(values)) run('UPDATE settings SET value = ? WHERE key = ?', String(v), k);
+    res.json({ ok: true });
+  });
+
+  api.use((req, res) => res.status(404).json({ error: 'Not found.' }));
+  app.use((err, req, res, next) => {
+    const status = err.status || 500;
+    if (status === 500) console.error(err);
+    res.status(status).json({ error: status === 500 ? 'Something went wrong.' : err.message });
+  });
+  return app;
+}
+
+module.exports = { createApp };

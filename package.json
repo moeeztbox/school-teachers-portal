@@ -1,0 +1,14 @@
+{
+  "name": "school-teachers-portal",
+  "version": "0.1.0",
+  "description": "Attendance, leave, timetable and salary portal for school staff",
+  "private": true,
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "seed": "node scripts/seed.js",
+    "create-admin": "node scripts/create-admin.js",
+    "test": "node --test"
+  },
+  "dependencies": { "express": "^5.1.0" }
+}
