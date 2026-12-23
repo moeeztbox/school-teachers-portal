@@ -131,8 +131,9 @@ The project owner works with two sessions: a **cloud session** and a **local ses
 
 ## Live site (Vercel)
 
-- Vercel project: under https://vercel.com/moeeztboxs-projects
-- It should deploy every push to `main` once the GitHub repository is connected to the project.
+- Site: https://school-teachers-portal.vercel.app
+- Vercel project: `school-teachers-portal` under https://vercel.com/moeeztboxs-projects
+- Every push to `main` is deployed automatically.
 - `api/index.js` and `vercel.json` are only for Vercel. Locally the portal still runs with `npm start`.
 - **The live site is a demo.** Vercel has no permanent disk, so anything entered there is lost when Vercel restarts it, and visitors may be asked to sign in again. A hosted database is needed before real use.
 - The **i** icon is on the live site too, so anyone with the link can sign in as owner.
@@ -143,6 +144,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-23 | Windows computer | Deployed to https://school-teachers-portal.vercel.app |
 | 2026-12-23 | Windows computer | Set up for Vercel (demo data); agreed the two-session workflow |
 | 2026-12-23 | Windows computer | Added a temporary **i** icon on the sign-in screen that shows the demo sign-in details |
 | 2026-12-23 | Windows computer | Added this file and `CLAUDE.md` |
