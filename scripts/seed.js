@@ -17,11 +17,8 @@ const addUser = db.prepare(
 );
 const hash = hashPassword(DEMO_PASSWORD);
 const staff = [
-  ['100', 'Demo Principal', 'admin@demo.school', 'admin', 'Principal'],
-  ['101', 'Demo HR', 'hr@demo.school', 'hr', 'HR Officer'],
-  ['102', 'Demo Accountant', 'accounts@demo.school', 'accounts', 'Accountant'],
-  ['103', 'Demo Teacher One', 'teacher1@demo.school', 'teacher', 'Math Teacher'],
-  ['104', 'Demo Teacher Two', 'teacher2@demo.school', 'teacher', 'English Teacher'],
+  ['100', 'Demo Owner', 'admin@demo.school', 'admin', 'Owner'],
+  ['103', 'Demo Teacher', 'teacher1@demo.school', 'teacher', 'Math Teacher'],
 ];
 const ids = staff.map((s) => Number(addUser.run(...s, hash).lastInsertRowid));
 
@@ -42,9 +39,8 @@ ids.forEach((id) => salary.run(id, 50000, 5000, 1000));
 
 const lesson = db.prepare('INSERT INTO timetable (user_id, day, period, subject, class_name, room) VALUES (?, ?, ?, ?, ?, ?)');
 for (let day = 1; day <= 6; day++) {
-  lesson.run(ids[3], day, 1, 'Math', 'Class 8', 'R1');
-  lesson.run(ids[3], day, 3, 'Math', 'Class 9', 'R2');
-  lesson.run(ids[4], day, 2, 'English', 'Class 8', 'R1');
+  lesson.run(ids[1], day, 1, 'Math', 'Class 8', 'R1');
+  lesson.run(ids[1], day, 3, 'Math', 'Class 9', 'R2');
 }
 db.prepare('INSERT INTO notices (title, body, date) VALUES (?, ?, ?)')
   .run('Welcome', 'Welcome to the new staff portal.', end);

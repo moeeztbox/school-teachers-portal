@@ -247,11 +247,19 @@ const pages = {
   },
 };
 
+// TEMPORARY: shows the demo sign-in details to anyone who opens the page.
+// Remove before real use (this function, its call in loginPage, and ".login-help" in styles.css).
+const loginHelp = () =>
+  h('details', { class: 'login-help' },
+    h('summary', { title: 'Show sign-in details', 'aria-label': 'Show sign-in details' }, 'i'),
+    [['Owner (admin)', 'admin@demo.school'], ['Teacher', 'teacher1@demo.school']].map(([name, email]) =>
+      h('p', {}, h('b', {}, name), h('br'), `Email: ${email}`, h('br'), 'Password: Demo@1234')));
+
 function loginPage() {
   return h('main', { class: 'login' }, message(), card('Staff Portal sign in', form('Sign in', [
     field('Email', 'email', { type: 'email', autocomplete: 'username' }),
     field('Password', 'password', { type: 'password', autocomplete: 'current-password' }),
-  ], (v) => act(async () => { await api('/login', v); tab = 'Home'; }))));
+  ], (v) => act(async () => { await api('/login', v); tab = 'Home'; })), loginHelp()));
 }
 const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
 

@@ -19,9 +19,7 @@ npm start
 
 | Email | Role |
 |---|---|
-| admin@demo.school | Principal / owner (everything) |
-| hr@demo.school | HR (teachers, attendance, leaves, timetable, notices) |
-| accounts@demo.school | Accounts (salaries and payslips) |
+| admin@demo.school | Owner (everything) |
 | teacher1@demo.school | Teacher (own records only) |
 
 ## Using it with real staff

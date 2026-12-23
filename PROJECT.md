@@ -1,0 +1,152 @@
+# School Teachers Portal: project record
+
+The one place that says what this platform is, which rules it follows and what has been done.
+**Update it with every change**, so that any person or Claude session can carry on from here.
+
+Last updated: 2026-12-23
+
+## What it is
+
+A website for the **staff of one school**: attendance, leaves, timetable, salary and notices.
+It is a new system. It is not for students or parents.
+
+## Who uses it
+
+For now there are **two accounts only** (demo data):
+
+| Account | Email | Role in the code |
+|---|---|---|
+| Owner | admin@demo.school | `admin` |
+| Teacher | teacher1@demo.school | `teacher` |
+
+The demo password is in [README.md](README.md). Do not add more accounts until the owner of the project asks.
+
+The code also supports two more roles, `hr` and `accounts`. No account uses them at the moment.
+
+| What | Owner (`admin`) | `hr` | `accounts` | `teacher` |
+|---|---|---|---|---|
+| Own attendance, leaves, timetable, payslips | Yes | Yes | Yes | Yes |
+| See other staff's attendance | Yes | Yes | Yes | No |
+| Correct attendance, upload device file | Yes | Yes | No | No |
+| Approve or reject leave | Yes | Yes | No | No |
+| Edit timetables, notices, holidays | Yes | Yes | No | No |
+| See the staff list | Yes | Yes | Yes | No |
+| Add, edit, remove staff, reset passwords | Everyone | Teachers only | No | No |
+| Set salaries, generate payslips | Yes | No | Yes | No |
+| Change school settings | Yes | No | No | No |
+
+**Temporary:** the sign-in screen has an **i** icon that shows both emails and passwords to anyone who opens it. **Remove it before the portal goes online or gets real data** (`loginHelp` in `public/app.js`, `.login-help` in `public/styles.css`). The details are typed into the code, so they do not follow a password change.
+
+## Pages
+
+| Page | What is on it |
+|---|---|
+| Home | Today's arrival time, this month's present / late / absent, paid leaves left, today's classes, 5 latest notices |
+| Attendance | Month view per person; add a time by hand; upload the device's CSV file |
+| Leaves | Balances, apply, cancel a pending request; staff requests to approve or reject |
+| Timetable | Weekly periods; add or remove |
+| Salary | Payslips with print / save as PDF; monthly salary; generate payslips |
+| Notices | Notices and this year's holidays |
+| Staff | Staff list and accounts (hidden from teachers) |
+| Settings | School name, start and end time, late grace minutes, weekly off (owner only) |
+| Password | Change own password |
+
+## Rules
+
+### Attendance
+- The first time of the day is "came", the last is "left".
+- School starts 08:00. Arriving more than 10 minutes after that is **late**. "Present" counts late days too.
+- Weekly off is Sunday. Holidays and weekly off are not counted as absent.
+- A past working day with no time and no approved leave is **absent**.
+- A time cannot be added for a future date.
+- Only the owner can correct their own attendance.
+- Device file columns: `employee_code, datetime` (or `employee_code, date, time`). Dates like 05/03/2026 are day/month/year. Repeated records are skipped.
+- The portal never stores fingerprints.
+- The end time (14:00) is saved in Settings but not used in any calculation.
+
+### Leaves
+- Per year: Casual 10, Sick 8, Annual 14 (paid), Unpaid 30 (not paid).
+- Only working days are counted.
+- One request cannot cross into a new year, or overlap a pending or approved request.
+- Pending requests are held against the balance.
+- A person can cancel only their own pending request.
+- Only the owner can approve their own leave.
+
+### Timetable
+- Periods 1 to 12. A teacher, or a class, cannot be in two places in the same period.
+
+### Salary
+- Net pay = basic + allowances - deductions - unpaid leave, and never below 0.
+- Unpaid leave costs basic / 30 per day.
+- Absent days are shown on the payslip but **not** deducted.
+- Payslips are made only for active staff who have a salary set and had joined by that month.
+- Generating a month again replaces its payslips.
+
+### Accounts and security
+- A new or reset account gets a temporary password, shown once. It must be changed before anything else works.
+- Passwords need 8 or more characters and are stored hashed.
+- 5 wrong passwords lock that email, from that address, for 10 minutes.
+- A sign-in lasts 12 hours.
+- "Remove" turns an account off. Its old records are kept.
+- The owner cannot change their own role or turn off their own account.
+
+## How it is built
+
+- Node.js 22.13 or newer, Express 5, SQLite (built into Node). Plain HTML, CSS and JavaScript, no build step.
+- On a computer the database is `data/portal.db`. On Vercel it is temporary.
+- The database is **not** on GitHub, so each computer or session has its own data.
+
+| File | Purpose |
+|---|---|
+| `src/server.js` | Starts the site on port 3000 |
+| `src/app.js` | All API routes and permissions |
+| `src/auth.js` | Passwords and sign-in sessions |
+| `src/db.js` | Database tables and default settings |
+| `src/lib.js` | Dates, attendance rules, device file import |
+| `public/` | The website |
+| `api/index.js`, `vercel.json` | Runs the portal on Vercel |
+| `scripts/seed.js` | Demo data for an empty database |
+| `scripts/create-admin.js` | First owner account for real use |
+| `scripts/sync-to-my-computer.bat` | Fetches GitHub changes to the Windows folder every 5 minutes |
+| `test/api.test.js` | Tests (`npm test`) |
+
+How to run it, and what to do before real use, is in [README.md](README.md).
+
+## Not built yet
+
+- Direct connection to the attendance device
+- Sending email
+- Android and iOS apps
+- Students and parents
+
+## Working rules for Claude sessions
+
+The project owner works with two sessions: a **cloud session** and a **local session** on their Windows computer. This file is how each one knows what the other did.
+
+1. **Before any work:** pull the latest `main` from GitHub and read this file.
+2. **Do only what the owner asks.** They will say what to add next.
+3. **After a change:** run `npm test`, update the sections above, and add a line to the change history.
+4. **Then commit and push to `main`.** The owner has asked for this. Work left on another branch or not pushed is invisible to the other session and to Vercel.
+5. Never put real staff data or secret keys in this repository.
+
+## Live site (Vercel)
+
+- Vercel project: under https://vercel.com/moeeztboxs-projects
+- It should deploy every push to `main` once the GitHub repository is connected to the project.
+- `api/index.js` and `vercel.json` are only for Vercel. Locally the portal still runs with `npm start`.
+- **The live site is a demo.** Vercel has no permanent disk, so anything entered there is lost when Vercel restarts it, and visitors may be asked to sign in again. A hosted database is needed before real use.
+- The **i** icon is on the live site too, so anyone with the link can sign in as owner.
+
+## Change history
+
+Newest first. Write the date, where the work was done, and what changed.
+
+| Date | Where | Change |
+|---|---|---|
+| 2026-12-23 | Windows computer | Set up for Vercel (demo data); agreed the two-session workflow |
+| 2026-12-23 | Windows computer | Added a temporary **i** icon on the sign-in screen that shows the demo sign-in details |
+| 2026-12-23 | Windows computer | Added this file and `CLAUDE.md` |
+| 2026-12-23 | Windows computer | Kept only the owner and teacher demo accounts; removed the HR, accounts and second teacher accounts |
+| 2026-12-23 | Windows computer | Ran the portal locally; added `.claude/launch.json` |
+| 2026-12-23 | GitHub (Claude) | Added the Windows script that keeps a local folder in sync |
+| 2026-12-23 | GitHub (Claude) | First version of the portal |
