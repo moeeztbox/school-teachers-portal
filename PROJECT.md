@@ -116,6 +116,7 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 - Passwords need 8 or more characters and are stored hashed.
 - 5 wrong passwords lock that email, from that address, for 10 minutes.
 - A sign-in lasts 12 hours.
+- On Vercel only, the sign-in is a signed token instead of a saved session, because several copies of the site run at once. The key comes from `SESSION_SECRET`, or from Vercel's own project and deployment ids. Signing out or changing a password there does not end other sign-ins early.
 - "Remove" turns an account off. Its old records are kept.
 - The owner cannot change their own role or turn off their own account.
 
@@ -123,7 +124,8 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 
 - Order: Principal, then Vice Principal, then coordinators, then teachers. The Vice Principal heads the coordinators.
 - A wing has a name, its classes (for example "Class 1 to 5"), one coordinator and its teachers. A teacher is in one wing only.
-- Position (principal, vice principal, coordinator, teacher) is separate from the sign-in role. A position does **not** give any extra permission yet: a coordinator cannot see or approve anything for their wing.
+- Position (principal, vice principal, coordinator, teacher) is separate from the sign-in role. Only the coordinator position gives extra access.
+- A coordinator (the person set as a wing's coordinator) can, for the teachers in that wing: see attendance and timetable, see leave requests and approve or reject them, and is notified when one applies. The Dashboard shows a "My wing" list. They cannot see salaries, correct attendance, edit timetables or send notices. The Vice Principal and Principal positions give no extra access yet.
 - Only one principal. Changing a person's position removes them from the wing they led or belonged to.
 - A profile picture is an https link to an image (owner only).
 
@@ -176,7 +178,7 @@ The project owner works with two sessions: a **cloud session** and a **local ses
 - Vercel project: `school-teachers-portal` under https://vercel.com/moeeztboxs-projects
 - Every push to `main` is deployed automatically.
 - `api/index.js` and `vercel.json` are only for Vercel. Locally the portal still runs with `npm start`.
-- **The live site is a demo.** Vercel has no permanent disk, so anything entered there is lost when Vercel restarts it, and visitors may be asked to sign in again. A hosted database is needed before real use.
+- **The live site is a demo.** Vercel has no permanent disk, so anything entered there is lost when Vercel restarts it, and because several copies run at once, something added on the live site may show on one screen and not on the next. A hosted database is needed before real use.
 - The **i** icon is on the live site too, so anyone with the link can sign in as owner.
 
 ## Change history
@@ -185,6 +187,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Fixed sign-in on the live site; coordinators can see their wing and decide its leave requests |
 | 2026-12-30 | Windows computer | Organization page with positions and wings; shorter profile panel; owner can add a picture link |
 | 2026-12-30 | Windows computer | Profile became a panel like the reference site |
 | 2026-12-30 | Windows computer | Logo, notifications and profile moved into the left navbar; Sign out moved into Profile |

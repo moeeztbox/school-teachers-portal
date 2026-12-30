@@ -149,6 +149,53 @@ test('only the admin sets positions, wings and the photo link', async (t) => {
   assert.equal((await call(teacher, '/photo', { photo_url: '' })).status, 403);
 });
 
+test('a coordinator sees and decides only for their own wing', async (t) => {
+  const { db, call, login } = await setup(t);
+  const [admin, teacher, coordinator] = [await login('u1@s.test'), await login('u4@s.test'), await login('u5@s.test')];
+  assert.equal((await call(coordinator, '/leaves/all')).status, 403);
+  await call(admin, '/users/5/position', { position: 'coordinator' });
+  await call(admin, '/wings', { name: 'Wing 1', classes: '1-5', coordinator_id: 5, teacher_ids: [4] });
+  const type = db.prepare("SELECT id FROM leave_types WHERE name = 'Casual'").get().id;
+  const day = '2030-03-04';
+  await call(teacher, '/leaves', { type_id: type, from_date: day, to_date: day });
+  await call(admin, '/leaves', { type_id: type, from_date: day, to_date: day });
+  const list = (await call(coordinator, '/leaves/all')).data;
+  assert.deepEqual(list.map((l) => l.user_id), [4]);
+  assert.equal((await call(coordinator, '/me')).data.unread, 1);
+  assert.equal((await call(coordinator, '/attendance?user=4')).status, 200);
+  assert.equal((await call(coordinator, '/timetable?user=4')).status, 200);
+  assert.equal((await call(coordinator, '/attendance?user=2')).status, 403);
+  assert.equal((await call(coordinator, '/payslips?user=4')).status, 403);
+  const own = db.prepare('SELECT id FROM leaves WHERE user_id = 1').get().id;
+  assert.equal((await call(coordinator, `/leaves/${own}/decide`, { status: 'approved' })).status, 403);
+  assert.equal((await call(coordinator, `/leaves/${list[0].id}/decide`, { status: 'approved' })).status, 200);
+});
+
+test('with a shared secret, a sign-in works on every copy of the portal', async (t) => {
+  const copy = async (sessionSecret) => {
+    const db = openDb(':memory:');
+    db.prepare(`INSERT INTO users (employee_code, name, email, role, joining_date, password_hash, must_change_password)
+      VALUES ('1', 'A', 'a@s.test', 'admin', '2025-01-01', ?, 0)`).run(hashPassword('Password1!'));
+    const server = createApp(db, { sessionSecret }).listen(0);
+    t.after(() => server.close());
+    return `http://127.0.0.1:${server.address().port}/api`;
+  };
+  const signIn = async (base) => (await (await fetch(`${base}/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'a@s.test', password: 'Password1!' }),
+  })).json()).token;
+  const me = async (base, token) => (await fetch(`${base}/me`, { headers: { Authorization: `Bearer ${token}` } })).status;
+
+  const [one, two, other] = [await copy('k'), await copy('k'), await copy('different')];
+  const token = await signIn(one);
+  assert.equal(await me(two, token), 200);
+  assert.equal(await me(other, token), 401);
+  assert.equal(await me(two, `${token.slice(0, -1)}${token.endsWith('0') ? '1' : '0'}`), 401);
+
+  const [plainOne, plainTwo] = [await copy(), await copy()];
+  assert.equal(await me(plainTwo, await signIn(plainOne)), 401); // why the live demo lost sign-ins
+});
+
 test('dates that do not exist are rejected', () => {
   assert.equal(parseStamp('31/02/2026 08:00'), null);
 });

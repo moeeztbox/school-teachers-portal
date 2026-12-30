@@ -31,7 +31,7 @@ const chosenPassword = (value) => {
   return value;
 };
 
-function createApp(db) {
+function createApp(db, { sessionSecret } = {}) {
   const app = express();
   const attempts = new Map();
 
@@ -65,10 +65,19 @@ function createApp(db) {
     const month = req.query.month || lib.today().slice(0, 7);
     return lib.isMonth(month) ? month : fail('Month must look like 2026-03.');
   };
-  // Own records by default; the listed roles may ask for someone else's with ?user=ID.
+  // The teachers in the wing(s) this person coordinates. Empty for everyone else.
+  const team = (userId) => all(
+    `SELECT u.id, u.name, u.employee_code, w.name AS wing, w.classes FROM wings w JOIN users u ON u.wing_id = w.id
+     WHERE w.coordinator_id = ? AND u.active = 1 AND u.role = 'teacher' AND u.id <> ? ORDER BY u.name`,
+    userId, userId,
+  );
+  const inTeam = (req, userId) => team(req.user.id).some((m) => m.id === Number(userId));
+  // Own records by default; the listed roles may ask for someone else's with ?user=ID,
+  // and so may a coordinator for a teacher in their wing (except for salary).
   const target = (req, ...roles) => {
     if (!req.query.user || Number(req.query.user) === req.user.id) return req.user;
-    if (!roles.includes(req.user.role)) fail('You are not allowed to see this.', 403);
+    const wingAccess = roles.includes('hr') && inTeam(req, req.query.user);
+    if (!roles.includes(req.user.role) && !wingAccess) fail('You are not allowed to see this.', 403);
     return findUser(req.query.user);
   };
 
@@ -87,7 +96,7 @@ function createApp(db) {
       fail('Wrong email or password.', 401);
     }
     attempts.delete(key);
-    const token = auth.createSession(db, user.id);
+    const token = sessionSecret ? auth.signSession(user.email, sessionSecret) : auth.createSession(db, user.id);
     res.cookie('session', token, {
       httpOnly: true,
       sameSite: 'strict',
@@ -99,7 +108,7 @@ function createApp(db) {
 
   api.use((req, res, next) => {
     req.token = auth.readToken(req);
-    req.user = auth.userForToken(db, req.token);
+    req.user = sessionSecret ? auth.userForSigned(db, req.token, sessionSecret) : auth.userForToken(db, req.token);
     if (!req.user) return res.status(401).json({ error: 'Please sign in.' });
     next();
   });
@@ -117,6 +126,7 @@ function createApp(db) {
   );
   api.get('/me', (req, res) => res.json({
     user: publicUser(req.user), settings: getSettings(db), unread: inbox(req.user.id).filter((n) => !n.seen).length,
+    team: team(req.user.id),
   }));
   api.post('/password', (req, res) => {
     const { current, next: password, confirm } = req.body;
@@ -299,9 +309,13 @@ function createApp(db) {
       leaves: all(`${leaveList} WHERE l.user_id = ? ORDER BY l.from_date DESC`, user.id),
     });
   });
-  api.get('/leaves/all', allow('admin', 'hr'), (req, res) =>
-    res.json(all(`${leaveList} ORDER BY l.status = 'pending' DESC, l.from_date DESC LIMIT 200`)),
-  );
+  const decidesAll = (req) => ['admin', 'hr'].includes(req.user.role);
+  api.get('/leaves/all', (req, res) => {
+    const ids = decidesAll(req) ? null : team(req.user.id).map((m) => m.id);
+    if (ids && !ids.length) fail('You are not allowed to do this.', 403);
+    const where = ids ? `WHERE l.user_id IN (${ids.map(() => '?')})` : '';
+    res.json(all(`${leaveList} ${where} ORDER BY l.status = 'pending' DESC, l.from_date DESC LIMIT 200`, ...(ids || [])));
+  });
   api.post('/leaves', (req, res) => {
     const { from_date: from, to_date: to } = req.body;
     if (!lib.isDate(from) || !lib.isDate(to) || to < from) fail('Choose valid dates.');
@@ -327,6 +341,11 @@ function createApp(db) {
       'INSERT INTO leaves (user_id, type_id, from_date, to_date, days, reason) VALUES (?, ?, ?, ?, ?, ?)',
       req.user.id, type.id, from, to, days, optional(req.body.reason, 500),
     );
+    const wing = get('SELECT coordinator_id FROM wings WHERE id = ?', req.user.wing_id);
+    if (wing?.coordinator_id) {
+      run('INSERT INTO notices (title, body, date, user_id) VALUES (?, ?, ?, ?)', 'Leave request',
+        `${req.user.name} asked for ${type.name} leave from ${from} to ${to}.`, lib.today(), wing.coordinator_id);
+    }
     res.status(201).json({ ok: true });
   });
   api.post('/leaves/:id/cancel', (req, res) => {
@@ -337,9 +356,11 @@ function createApp(db) {
     if (!done.changes) fail('Only your own pending request can be cancelled.');
     res.json({ ok: true });
   });
-  api.post('/leaves/:id/decide', allow('admin', 'hr'), (req, res) => {
+  api.post('/leaves/:id/decide', (req, res) => {
+    if (!decidesAll(req) && !team(req.user.id).length) fail('You are not allowed to do this.', 403);
     const status = ['approved', 'rejected'].includes(req.body.status) ? req.body.status : fail('Approve or reject.');
     const leave = get('SELECT * FROM leaves WHERE id = ?', Number(req.params.id)) || fail('Request not found.', 404);
+    if (!decidesAll(req) && !inTeam(req, leave.user_id)) fail('This teacher is not in your wing.', 403);
     if (leave.status !== 'pending') fail('This request was already decided.');
     if (leave.user_id === req.user.id && req.user.role !== 'admin') fail('You cannot decide your own leave.', 403);
     run('UPDATE leaves SET status = ?, decided_by = ? WHERE id = ?', status, req.user.id, leave.id);

@@ -5,6 +5,7 @@ let settings = {};
 let tab = 'Dashboard';
 let flash = null;
 let unread = 0;
+let team = []; // teachers in the wing this person coordinates
 let profileOpen = false;
 let passwordOpen = false;
 
@@ -215,8 +216,9 @@ let selected = null; // staff member being viewed by admin / HR / accounts
 let weekDay = new Date().getDay() || 1; // timetable day shown; Sunday opens Monday
 
 async function staffPicker(...roles) {
-  if (!is(...roles)) return { id: me.id, node: null };
-  const users = (await api('/users')).filter((u) => u.active);
+  const wingOnly = !is(...roles) && roles.includes('hr') && team.length > 0;
+  if (!is(...roles) && !wingOnly) return { id: me.id, node: null };
+  const users = wingOnly ? [me, ...team] : (await api('/users')).filter((u) => u.active);
   // Timetables are about teachers, so open on the first one.
   const first = (tab === 'Timetable' && users.find((u) => u.role === 'teacher')?.id) || me.id;
   const id = users.some((u) => u.id === selected) ? selected : first;
@@ -277,6 +279,8 @@ const pages = {
         stat('Came today', todayRow.in || '—'), stat('Present this month', att.summary.present),
         stat('Late this month', att.summary.late), stat('Absent this month', att.summary.absent),
         stat('Paid leaves left', leave.balances.filter((b) => b.paid).reduce((n, b) => n + b.left, 0))),
+      team.length > 0 && card('My wing', table(['Teacher', 'Code', 'Wing', 'Classes'],
+        team.map((m) => [m.name, m.employee_code, m.wing, m.classes]))),
       h('div', { class: 'grid' },
         card(`Attendance in ${monthName(months.at(-1), 'long')}`, donut(att.summary)),
         card('Last 6 months (days)', columns(trend), legend(KINDS)),
@@ -310,7 +314,8 @@ const pages = {
 
   async Leaves() {
     const mine = await api('/leaves');
-    const everyone = is('admin', 'hr') ? await api('/leaves/all') : [];
+    const decider = is('admin', 'hr') || team.length > 0;
+    const everyone = decider ? await api('/leaves/all') : [];
     const decide = (id, status) => act(() => api(`/leaves/${id}/decide`, { status }), `Request ${status}.`);
     return [
       h('div', { class: 'stats' }, mine.balances.map((b) => stat(`${b.name} left (used ${b.used} of ${b.total})`, b.left))),
@@ -323,7 +328,7 @@ const pages = {
         l.type, l.from_date, l.to_date, l.days, tag(l.status),
         l.status === 'pending' ? button('Cancel', () => act(() => api(`/leaves/${l.id}/cancel`, {}), 'Cancelled.')) : ' ',
       ]))),
-      is('admin', 'hr') && card('Staff requests', table(['Staff', 'Type', 'From', 'To', 'Days', 'Reason', 'Status', ''],
+      decider && card(is('admin', 'hr') ? 'Staff requests' : 'Requests from my wing', table(['Staff', 'Type', 'From', 'To', 'Days', 'Reason', 'Status', ''],
         everyone.map((l) => [l.staff, l.type, l.from_date, l.to_date, l.days, l.reason || ' ', tag(l.status),
           l.status === 'pending' ? [button('Approve', () => decide(l.id, 'approved')), button('Reject', () => decide(l.id, 'rejected'))] : ' ']))),
     ];
@@ -645,7 +650,7 @@ async function render() {
     root.replaceChildren(...frame(skeleton()));
   }
   try {
-    ({ user: me, settings, unread } = await api('/me'));
+    ({ user: me, settings, unread, team } = await api('/me'));
   } catch {
     me = null;
   }

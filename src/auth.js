@@ -23,6 +23,26 @@ function createSession(db, userId) {
   return token;
 }
 
+// DEMO HOSTING ONLY (Vercel): several copies run at once, each with its own temporary database, so a
+// session saved in one is unknown to the others. With a shared secret, the sign-in is carried in a
+// signed token that every copy can check, and nothing needs to be stored.
+const sign = (body, secret) => crypto.createHmac('sha256', secret).update(body).digest('hex');
+
+function signSession(email, secret) {
+  const body = Buffer.from(JSON.stringify([email, Date.now() + SESSION_MS])).toString('hex');
+  return `${body}_${sign(body, secret)}`;
+}
+
+function userForSigned(db, token, secret) {
+  const [body, mac] = String(token || '').split('_');
+  if (!body || !mac) return null;
+  const expected = Buffer.from(sign(body, secret));
+  if (mac.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(mac), expected)) return null;
+  const [email, expires] = JSON.parse(Buffer.from(body, 'hex').toString());
+  if (expires < Date.now()) return null;
+  return db.prepare('SELECT * FROM users WHERE email = ? AND active = 1').get(email) || null;
+}
+
 // The website sends a cookie; a future mobile app can send "Authorization: Bearer <token>".
 function readToken(req) {
   const bearer = /^Bearer (\w+)$/.exec(req.headers.authorization || '');
@@ -41,4 +61,4 @@ function userForToken(db, token) {
     .get(sha256(token), Date.now()) || null;
 }
 
-module.exports = { SESSION_MS, hashPassword, verifyPassword, sha256, createSession, readToken, userForToken };
+module.exports = { SESSION_MS, hashPassword, verifyPassword, sha256, createSession, readToken, userForToken, signSession, userForSigned };
