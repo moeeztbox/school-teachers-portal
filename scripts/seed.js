@@ -22,28 +22,89 @@ const staff = [
 ];
 const ids = staff.map((s) => Number(addUser.run(...s, hash).lastInsertRowid));
 
-const punch = db.prepare("INSERT OR IGNORE INTO punches VALUES (?, ?, ?, 'demo')");
-const cal = lib.calendar(db);
+const [ownerId, teacherId] = ids;
 const end = lib.today();
-const start = new Date(Date.now() - 45 * 864e5).toISOString().slice(0, 10);
-lib.datesBetween(start, end).filter(cal.isWorkingDay).forEach((date, d) => {
+const year = Number(end.slice(0, 4));
+const shift = (days) => new Date(Date.parse(end) + days * 864e5).toISOString().slice(0, 10);
+db.exec('BEGIN');
+
+// Holidays go in first, so attendance and leave days skip them.
+const holiday = db.prepare('INSERT INTO holidays VALUES (?, ?)');
+[year, year + 1].forEach((y) => [
+  ['02-05', 'Kashmir Day'], ['03-23', 'Pakistan Day'], ['05-01', 'Labour Day'],
+  ['08-14', 'Independence Day'], ['11-09', 'Iqbal Day'], ['12-25', 'Quaid-e-Azam Day'],
+].forEach(([day, name]) => holiday.run(`${y}-${day}`, name)));
+const cal = lib.calendar(db);
+
+// The first working day on or after a date, staying in the same year.
+const workingDay = (date) => {
+  let d = date;
+  while (!cal.isWorkingDay(d)) d = new Date(Date.parse(d) + 864e5).toISOString().slice(0, 10);
+  return d;
+};
+const leave = db.prepare(
+  `INSERT INTO leaves (user_id, type_id, from_date, to_date, days, reason, status, decided_by)
+   VALUES (?, (SELECT id FROM leave_types WHERE name = ?), ?, ?, 1, ?, ?, ?)`,
+);
+const onLeave = new Set();
+[
+  [teacherId, 'Sick', -48, 'Fever', 'approved'],
+  [teacherId, 'Casual', -20, 'Family function', 'approved'],
+  [teacherId, 'Casual', -9, 'Personal work', 'rejected'],
+  [teacherId, 'Annual', 6, 'Visit to village', 'pending'],
+  [ownerId, 'Casual', -34, 'Personal work', 'approved'],
+].forEach(([id, type, offset, reason, status]) => {
+  const date = workingDay(shift(offset));
+  leave.run(id, type, date, date, reason, status, status === 'pending' ? null : ownerId);
+  if (status === 'approved') onLeave.add(`${id} ${date}`);
+});
+
+// Attendance from the start of the month three months ago until today.
+const [y, m] = end.split('-').map(Number);
+const monthsAgo = (n) => new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7);
+const punch = db.prepare("INSERT OR IGNORE INTO punches VALUES (?, ?, ?, 'demo')");
+lib.datesBetween(`${monthsAgo(3)}-01`, end).filter(cal.isWorkingDay).forEach((date, d) => {
   ids.forEach((id, i) => {
-    if ((d + i * 3) % 17 === 0) return; // an absent day now and then
-    punch.run(id, date, (d + i) % 7 === 0 ? '08:24' : `07:${50 + ((d + i) % 9)}`);
+    if (onLeave.has(`${id} ${date}`) || (date < end && (d + i * 7) % 29 === 3)) return; // leave, or an absent day
+    punch.run(id, date, (d + i * 4) % 11 === 5 ? '08:24' : `07:${50 + ((d + i) % 9)}`);
     if (date < end) punch.run(id, date, `14:0${(d + i) % 9}`);
   });
 });
 
+// Salaries, and payslips for the last three complete months.
 const salary = db.prepare('INSERT INTO salaries VALUES (?, ?, ?, ?)');
-ids.forEach((id) => salary.run(id, 50000, 5000, 1000));
+const payslip = db.prepare(
+  `INSERT INTO payslips (user_id, month, basic, allowances, deductions, unpaid_days, absent_days, leave_deduction, net)
+   VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?)`,
+);
+[[ownerId, 90000, 15000, 3000], [teacherId, 45000, 5000, 1000]].forEach(([id, basic, allowances, deductions]) => {
+  salary.run(id, basic, allowances, deductions);
+  [3, 2, 1].map(monthsAgo).forEach((month) => {
+    const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
+    const absent = lib.attendanceFor(db, user, month).summary.absent;
+    payslip.run(id, month, basic, allowances, deductions, absent, basic + allowances - deductions);
+  });
+});
 
+// The teacher's week: Monday to Saturday.
 const lesson = db.prepare('INSERT INTO timetable (user_id, day, period, subject, class_name, room) VALUES (?, ?, ?, ?, ?, ?)');
+const week = [
+  [1, 'Math', 'Class 8', 'R1'], [2, 'Math', 'Class 9', 'R2'], [3, 'General Science', 'Class 7', 'Lab'],
+  [5, 'Math', 'Class 10', 'R4'], [6, 'Computer', 'Class 8', 'Computer Lab'],
+];
 for (let day = 1; day <= 6; day++) {
-  lesson.run(ids[1], day, 1, 'Math', 'Class 8', 'R1');
-  lesson.run(ids[1], day, 3, 'Math', 'Class 9', 'R2');
+  week.filter((_, i) => (i + day) % 5 !== 0).forEach((l) => lesson.run(teacherId, day, ...l));
 }
-db.prepare('INSERT INTO notices (title, body, date) VALUES (?, ?, ?)')
-  .run('Welcome', 'Welcome to the new staff portal.', end);
+
+const notice = db.prepare('INSERT INTO notices (title, body, date) VALUES (?, ?, ?)');
+[
+  ['Welcome', 'Welcome to the new Teacher Portal.', -30],
+  ['Staff meeting', 'Staff meeting on Saturday at 1:00 PM in the staff room.', -12],
+  ['Exam papers', 'Please submit mid-term question papers to the office this week.', -7],
+  ['Winter timings', 'School starts at 8:00 AM. Please be on time for assembly.', -3],
+  ['Parent teacher meeting', 'Keep student results ready for the parent teacher meeting.', -1],
+].forEach(([title, body, offset]) => notice.run(title, body, shift(offset)));
+db.exec('COMMIT');
 
 console.log(`Demo data added. Sign in with any of these (password ${DEMO_PASSWORD}):`);
 staff.forEach((s) => console.log(`  ${s[2]}  (${s[3]})`));

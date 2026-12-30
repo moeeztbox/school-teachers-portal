@@ -98,6 +98,7 @@ const money = (n) => Number(n).toLocaleString();
 const is = (...roles) => roles.includes(me.role);
 let month = now().slice(0, 7);
 let selected = null; // staff member being viewed by admin / HR / accounts
+let weekDay = new Date().getDay() || 1; // timetable day shown; Sunday opens Monday
 
 async function staffPicker(...roles) {
   if (!is(...roles)) return { id: me.id, node: null };
@@ -181,16 +182,23 @@ const pages = {
   async Timetable() {
     const who = await staffPicker('admin', 'hr');
     const lessons = await api(`/timetable?user=${who.id}`);
+    const periods = Math.max(6, ...lessons.map((l) => l.period));
+    const rows = Array.from({ length: periods }, (_, i) => {
+      const l = lessons.find((x) => x.day === weekDay && x.period === i + 1);
+      if (!l) return [i + 1, h('span', { class: 'free' }, 'Free period'), ' ', ' ', ' '];
+      return [l.period, l.subject, l.class_name, l.room || ' ',
+        is('admin', 'hr') ? button('Remove', () => act(() => api(`/timetable/${l.id}/delete`, {}), 'Removed.')) : ' '];
+    });
     return [
       who.node && card('Timetable', h('form', {}, who.node)),
-      card('Weekly periods', table(['Day', 'Period', 'Subject', 'Class', 'Room', ''], lessons.map((l) => [
-        DAYS[l.day], l.period, l.subject, l.class_name, l.room || ' ',
-        is('admin', 'hr') ? button('Remove', () => act(() => api(`/timetable/${l.id}/delete`, {}), 'Removed.')) : ' ',
-      ]), 'No periods yet.')),
+      h('div', { class: 'days', role: 'group', 'aria-label': 'Day of the week' }, [1, 2, 3, 4, 5, 6].map((d) =>
+        h('button', { type: 'button', class: d === weekDay ? 'on' : '', 'aria-pressed': String(d === weekDay), onclick: () => { weekDay = d; render(); } }, DAYS[d]))),
+      card(`${DAYS[weekDay]} timetable`, table(['Period', 'Subject', 'Class', 'Room', ...(is('admin', 'hr') ? [''] : [])],
+        is('admin', 'hr') ? rows : rows.map((r) => r.slice(0, 4)))),
       is('admin', 'hr') && card('Add a period', form('Add', [
-        select('Day', 'day', DAYS.map((d, i) => [i, d]), 1), field('Period', 'period', { type: 'number', min: 1, max: 12 }),
+        select('Day', 'day', DAYS.map((d, i) => [i, d]).slice(1), weekDay), field('Period', 'period', { type: 'number', min: 1, max: 12 }),
         field('Subject', 'subject'), field('Class', 'class_name'), field('Room', 'room', { required: false }),
-      ], (v) => act(() => api('/timetable', { ...v, user_id: who.id }), 'Added.'))),
+      ], (v) => act(() => { weekDay = Number(v.day); return api('/timetable', { ...v, user_id: who.id }); }, 'Added.'))),
     ];
   },
 

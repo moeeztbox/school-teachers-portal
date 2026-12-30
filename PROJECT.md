@@ -53,6 +53,10 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 
 **Temporary:** the sign-in screen has an **i** icon that shows both emails and passwords to anyone who opens it. **Remove it before the portal goes online or gets real data** (`loginHelp` in `public/app.js`, `.login-help` in `public/styles.css`). The details are typed into the code, so they do not follow a password change.
 
+## Demo data
+
+`scripts/seed.js` fills an empty database with made-up attendance (three months and this month), leave requests, a weekly timetable for the teacher, salaries, payslips, notices and holidays. It adds no accounts beyond the two above. The holiday dates are samples; check them before real use.
+
 ## Pages
 
 | Page | What is on it |
@@ -60,7 +64,7 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 | Home | Today's arrival time, this month's present / late / absent, paid leaves left, today's classes, 5 latest notices |
 | Attendance | Month view per person; add a time by hand; upload the device's CSV file |
 | Leaves | Balances, apply, cancel a pending request; staff requests to approve or reject |
-| Timetable | Weekly periods; add or remove |
+| Timetable | Monday to Saturday tabs; the chosen day shows every period in order, with free periods (opens on today, Sunday opens Monday); add or remove |
 | Salary | Payslips with print / save as PDF; monthly salary; generate payslips |
 | Notices | Notices and this year's holidays |
 | Staff | Staff list and accounts (hidden from teachers) |
@@ -160,6 +164,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Added fuller demo data and Monday to Saturday timetable tabs |
 | 2026-12-30 | Windows computer | Pages now use the full width; added a back arrow |
 | 2026-12-30 | Windows computer | New design with the school logo, building photo and logo colours; school name set to National Public High School |
 | 2026-12-23 | Windows computer | Deployed to https://school-teachers-portal.vercel.app |
