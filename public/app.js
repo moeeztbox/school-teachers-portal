@@ -56,6 +56,7 @@ const ICONS = {
   Staff: 'M9 4a4 4 0 100 8 4 4 0 000-8M2 21c0-4 3-6 7-6s7 2 7 6M17 5a3.5 3.5 0 010 7M18 15c3 .5 4 3 4 6',
   Settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 100 4 2 2 0 000-4M10 15a2 2 0 100 4 2 2 0 000-4',
   Password: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4',
+  Back: 'M19 12H5M11 6l-6 6 6 6',
 };
 function icon(name) {
   const make = (el) => document.createElementNS('http://www.w3.org/2000/svg', el);
@@ -68,7 +69,10 @@ function icon(name) {
   svg.append(path);
   return svg;
 }
-const goTo = (name) => { tab = name; selected = null; render(); };
+const visited = []; // screens to return to with the back arrow
+const show = (name) => { tab = name; selected = null; render(); };
+const goTo = (name) => { if (name !== tab) visited.push(tab); show(name); };
+const goBack = () => show(visited.pop() || 'Home');
 const roleName = (role) => ({ admin: 'Owner', hr: 'HR', accounts: 'Accounts', teacher: 'Teacher' })[role];
 
 const tag = (value) => (value ? h('span', { class: `tag ${value}` }, value) : '');
@@ -316,7 +320,7 @@ async function render() {
     me = null;
   }
   if (mine !== drawing) return;
-  if (!me) { selected = null; root.replaceChildren(loginPage()); flash = null; return; }
+  if (!me) { selected = null; visited.length = 0; root.replaceChildren(loginPage()); flash = null; return; }
 
   const tabs = ['Home', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
     is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Password'].filter(Boolean);
@@ -340,7 +344,9 @@ async function render() {
       h('nav', {}, (me.must_change_password ? ['Password'] : tabs).map((t) =>
         h('button', { type: 'button', class: t === tab ? 'on' : '', 'aria-current': t === tab && 'page', onclick: () => goTo(t) }, icon(t), t))),
       h('main', {},
-        tab !== 'Home' && h('h2', { class: 'page-title' }, tab),
+        (tab !== 'Home' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
+          h('button', { type: 'button', class: 'back', title: 'Back', 'aria-label': 'Back to the previous screen', onclick: goBack }, icon('Back')),
+          tab !== 'Home' && h('h2', { class: 'page-title' }, tab)),
         message(),
         me.must_change_password ? h('div', { class: 'message' }, 'Please choose your own password to continue.') : null,
         content.filter(Boolean))),

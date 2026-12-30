@@ -20,8 +20,11 @@ nav { background: var(--navy); padding: 16px 12px; display: flex; flex-direction
 nav button { display: flex; align-items: center; gap: 12px; background: none; border: 0; color: #dfe2ff; text-align: left; padding: 11px 14px; white-space: nowrap; }
 nav button:hover { background: rgb(255 255 255 / .12); }
 nav button.on { background: var(--blue); color: #fff; box-shadow: inset 4px 0 0 var(--yellow); font-weight: 600; }
-.shell main { width: 100%; max-width: 1100px; margin: 0 auto; padding: 24px; }
-.page-title { margin: 0 0 16px; color: var(--navy); font-size: 24px; }
+.shell main { width: 100%; padding: 24px; }
+.page-head { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+.page-title { margin: 0; color: var(--navy); font-size: 24px; }
+button.back { display: flex; justify-content: center; align-items: center; width: 40px; height: 40px; padding: 0; border-radius: 50%; border-color: var(--line); background: #fff; color: var(--navy); }
+button.back:hover { background: var(--sky); border-color: var(--blue); }
 
 /* Home */
 .hero { color: #fff; border-radius: 16px; padding: 28px; margin-bottom: 16px; background: linear-gradient(100deg, rgb(46 49 146 / .95) 30%, rgb(11 135 201 / .6)), url('/img/school.jpg') center / cover; }
