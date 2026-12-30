@@ -54,7 +54,8 @@ th { background: var(--sky); color: var(--navy); font-size: 13px; white-space: n
 .ring { fill: none; stroke: var(--c); stroke-width: 24; }
 .columns { display: block; width: 100%; max-width: 520px; margin: 0 auto; }
 .columns rect, .meters rect { fill: var(--c); }
-.baseline { stroke: var(--line); }
+.gridline { stroke: var(--line); stroke-dasharray: 3 3; }
+svg text.scale { font-size: 12px; text-anchor: end; }
 svg text { text-anchor: middle; fill: var(--muted); }
 svg text.axis { font-size: 13px; }
 svg text.value { font-size: 13px; font-weight: 600; fill: var(--text); }

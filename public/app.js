@@ -134,23 +134,30 @@ function donut(sum) {
     legend(KINDS.map(([k, name]) => [k, `${name}: ${c[k]}`])));
 }
 
-// Upright bars. Each bar is a stack of [style, value, name] parts.
+// Upright bars with a scale. Each bar is a stack of [style, value, name] parts.
+const short = (n) => new Intl.NumberFormat('en', { notation: 'compact' }).format(n);
 function columns(bars, format = String) {
-  const max = Math.max(1, ...bars.map((b) => b.parts.reduce((n, p) => n + p[1], 0)));
-  const step = 400 / bars.length;
-  const width = Math.min(56, step * 0.6);
+  const max = Math.max(1, ...bars.map((b) => b.total));
+  // Gridlines at round numbers: 1, 2 or 5 times a power of ten.
+  const power = 10 ** Math.floor(Math.log10(max / 4));
+  const gap = Math.max(1, [1, 2, 5, 10].map((n) => n * power).find((n) => n >= max / 4));
+  const top = Math.ceil(max / gap) * gap;
+  const y = (value) => 180 - (value / top) * 150;
+  const step = 356 / bars.length;
+  const width = Math.min(40, step * 0.55);
   return s('svg', { viewBox: '0 0 400 210', class: 'columns', role: 'img', 'aria-label': bars.map((b) => `${b.label} ${format(b.total)}`).join(', ') },
-    s('line', { class: 'baseline', x1: 0, x2: 400, y1: 180, y2: 180 }),
+    Array.from({ length: Math.round(top / gap) + 1 }, (_, i) => i * gap).map((v) => s('g', {},
+      s('line', { class: 'gridline', x1: 44, x2: 400, y1: y(v), y2: y(v) }),
+      s('text', { class: 'scale', x: 38, y: y(v) + 4 }, short(v)))),
     bars.map((b, i) => {
-      const x = step * i + (step - width) / 2;
-      let y = 180;
+      const x = 44 + step * i + (step - width) / 2;
+      let base = 0;
       const stack = b.parts.filter((p) => p[1]).map(([style, value, name]) => {
-        const height = (value / max) * 150;
-        y -= height;
-        return s('rect', { class: style, x, y, width, height: Math.max(height - 2, 1), rx: 3 }, tip(`${b.label} · ${name}: ${format(value)}`));
+        base += value;
+        return s('rect', { class: style, x, y: y(base), width, height: Math.max((value / top) * 150 - 1, 1) }, tip(`${b.label} · ${name}: ${format(value)}`));
       });
       return s('g', {}, stack,
-        s('text', { class: 'value', x: x + width / 2, y: y - 7 }, format(b.total)),
+        s('text', { class: 'value', x: x + width / 2, y: y(base) - 6 }, b.total >= 1000 ? short(b.total) : format(b.total)),
         s('text', { class: 'axis', x: x + width / 2, y: 200 }, b.label));
     }));
 }
@@ -201,7 +208,7 @@ const monthPicker = () =>
 
 const pages = {
   async Dashboard() {
-    const months = lastMonths(4);
+    const months = lastMonths(6);
     const [history, leave, news, lessons, pay] = await Promise.all([
       Promise.all(months.map((m) => api(`/attendance?month=${m}`))),
       api('/leaves'), api('/notices'), api('/timetable'), api('/payslips'),
@@ -229,7 +236,7 @@ const pages = {
         stat('Paid leaves left', leave.balances.filter((b) => b.paid).reduce((n, b) => n + b.left, 0))),
       h('div', { class: 'grid' },
         card(`Attendance in ${monthName(months.at(-1), 'long')}`, donut(att.summary)),
-        card('Last 4 months (days)', columns(trend), legend(KINDS)),
+        card('Last 6 months (days)', columns(trend), legend(KINDS)),
         card('Leave this year', meters(leave.balances)),
         card('Net pay', salaries.length ? columns(salaries, money) : h('p', {}, 'No payslips yet.')),
         card("Today's classes", table(['Period', 'Subject', 'Class', 'Room'],

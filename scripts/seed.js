@@ -59,30 +59,41 @@ const onLeave = new Set();
   if (status === 'approved') onLeave.add(`${id} ${date}`);
 });
 
-// Attendance from the start of the month three months ago until today.
+// Attendance from the start of the month six months ago until today.
 const [y, m] = end.split('-').map(Number);
 const monthsAgo = (n) => new Date(Date.UTC(y, m - 1 - n, 1)).toISOString().slice(0, 7);
+// Repeatable "random" numbers, so times look natural but are the same on every run.
+let state = 20260101;
+const random = () => (state = (state * 16807) % 2147483647) / 2147483647;
+const between = (low, high) => low + Math.floor(random() * (high - low + 1));
+const clock = (hour, minute) => `${String(hour + Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+
 const punch = db.prepare("INSERT OR IGNORE INTO punches VALUES (?, ?, ?, 'demo')");
-lib.datesBetween(`${monthsAgo(3)}-01`, end).filter(cal.isWorkingDay).forEach((date, d) => {
-  ids.forEach((id, i) => {
-    if (onLeave.has(`${id} ${date}`) || (date < end && (d + i * 7) % 29 === 3)) return; // leave, or an absent day
-    punch.run(id, date, (d + i * 4) % 11 === 5 ? '08:24' : `07:${50 + ((d + i) % 9)}`);
-    if (date < end) punch.run(id, date, `14:0${(d + i) % 9}`);
+lib.datesBetween(`${monthsAgo(6)}-01`, end).filter(cal.isWorkingDay).forEach((date) => {
+  ids.forEach((id) => {
+    if (onLeave.has(`${id} ${date}`) || (date < end && random() < 0.04)) return; // leave, or an absent day
+    const late = random() < 0.11;
+    punch.run(id, date, late ? clock(8, between(11, 34)) : clock(7, between(36, 68)));
+    if (date < end) punch.run(id, date, clock(14, between(0, 22)));
   });
 });
 
-// Salaries, and payslips for the last three complete months.
+// Salaries, and payslips for the last six complete months. Extra duty and deductions vary.
 const salary = db.prepare('INSERT INTO salaries VALUES (?, ?, ?, ?)');
 const payslip = db.prepare(
   `INSERT INTO payslips (user_id, month, basic, allowances, deductions, unpaid_days, absent_days, leave_deduction, net)
    VALUES (?, ?, ?, ?, ?, 0, ?, 0, ?)`,
 );
+const extra = [0, 1500, 0, 4000, 800, 2500]; // oldest month first
+const cut = [0, 0, 1200, 0, 2000, 0];
 [[ownerId, 90000, 15000, 3000], [teacherId, 45000, 5000, 1000]].forEach(([id, basic, allowances, deductions]) => {
   salary.run(id, basic, allowances, deductions);
-  [3, 2, 1].map(monthsAgo).forEach((month) => {
+  [6, 5, 4, 3, 2, 1].map(monthsAgo).forEach((month, i) => {
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
     const absent = lib.attendanceFor(db, user, month).summary.absent;
-    payslip.run(id, month, basic, allowances, deductions, absent, basic + allowances - deductions);
+    const paid = allowances + extra[i];
+    const taken = deductions + cut[i];
+    payslip.run(id, month, basic, paid, taken, absent, basic + paid - taken);
   });
 });
 
