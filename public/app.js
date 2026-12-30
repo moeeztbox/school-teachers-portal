@@ -537,7 +537,7 @@ const pages = {
 const loginHelp = () =>
   h('details', { class: 'login-help' },
     h('summary', { title: 'Show sign-in details', 'aria-label': 'Show sign-in details' }, 'i'),
-    [['Owner (admin)', 'admin@demo.school'], ['Teacher', 'teacher1@demo.school']].map(([name, email]) =>
+    [['Owner (admin)', 'admin@demo.school'], ['Coordinator (Wing 1)', 'coordinator@demo.school'], ['Teacher', 'teacher1@demo.school']].map(([name, email]) =>
       h('p', {}, h('b', {}, name), h('br'), `Email: ${email}`, h('br'), 'Password: Demo@1234')));
 
 function loginPage() {

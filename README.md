@@ -20,6 +20,7 @@ npm start
 | Email | Role |
 |---|---|
 | admin@demo.school | Owner (everything) |
+| coordinator@demo.school | Coordinator of Wing 1 (own records, and that wing's teachers) |
 | teacher1@demo.school | Teacher (own records only) |
 
 ## Using it with real staff

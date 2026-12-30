@@ -19,10 +19,11 @@ const hash = hashPassword(DEMO_PASSWORD);
 const staff = [
   ['100', 'Demo Owner', 'admin@demo.school', 'admin', 'Owner'],
   ['103', 'Demo Teacher', 'teacher1@demo.school', 'teacher', 'Math Teacher'],
+  ['101', 'Demo Coordinator', 'coordinator@demo.school', 'teacher', 'Wing 1 Coordinator'],
 ];
 const ids = staff.map((s) => Number(addUser.run(...s, hash).lastInsertRowid));
 
-const [ownerId, teacherId] = ids;
+const [ownerId, teacherId, coordinatorId] = ids;
 const end = lib.today();
 const year = Number(end.slice(0, 4));
 const shift = (days) => new Date(Date.parse(end) + days * 864e5).toISOString().slice(0, 10);
@@ -86,7 +87,7 @@ const payslip = db.prepare(
 );
 const extra = [0, 1500, 0, 4000, 800, 2500]; // oldest month first
 const cut = [0, 0, 1200, 0, 2000, 0];
-[[ownerId, 90000, 15000, 3000], [teacherId, 45000, 5000, 1000]].forEach(([id, basic, allowances, deductions]) => {
+[[ownerId, 90000, 15000, 3000], [teacherId, 45000, 5000, 1000], [coordinatorId, 60000, 8000, 1500]].forEach(([id, basic, allowances, deductions]) => {
   salary.run(id, basic, allowances, deductions);
   [6, 5, 4, 3, 2, 1].map(monthsAgo).forEach((month, i) => {
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -119,6 +120,8 @@ db.prepare('INSERT INTO notices (title, body, date, user_id) VALUES (?, ?, ?, ?)
   .run('Class register', 'Please bring your Class 8 attendance register to the office.', shift(-2), teacherId);
 const wing = db.prepare("INSERT INTO wings (name, classes) VALUES ('Wing 1', 'Class 1 to 5')").run().lastInsertRowid;
 db.prepare("UPDATE users SET position = 'teacher', wing_id = ? WHERE id = ?").run(wing, teacherId);
+db.prepare("UPDATE users SET position = 'coordinator' WHERE id = ?").run(coordinatorId);
+db.prepare('UPDATE wings SET coordinator_id = ? WHERE id = ?').run(coordinatorId, wing);
 db.exec('COMMIT');
 
 console.log(`Demo data added. Sign in with any of these (password ${DEMO_PASSWORD}):`);

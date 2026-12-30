@@ -33,12 +33,13 @@ Keep new screens in this style.
 
 ## Who uses it
 
-For now there are **two accounts only** (demo data):
+For now there are **three accounts only** (demo data):
 
 | Account | Email | Role in the code |
 |---|---|---|
 | Owner | admin@demo.school | `admin` |
 | Teacher | teacher1@demo.school | `teacher` |
+| Coordinator of Wing 1 | coordinator@demo.school | `teacher`, with the coordinator position |
 
 The demo password is in [README.md](README.md). Do not add more accounts until the owner of the project asks.
 
@@ -56,11 +57,11 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 | Set salaries, generate payslips | Yes | No | Yes | No |
 | Change school settings | Yes | No | No | No |
 
-**Temporary:** the sign-in screen has an **i** icon that shows both emails and passwords to anyone who opens it. **Remove it before the portal goes online or gets real data** (`loginHelp` in `public/app.js`, `.login-help` in `public/styles.css`). The details are typed into the code, so they do not follow a password change.
+**Temporary:** the sign-in screen has an **i** icon that shows the demo emails and password to anyone who opens it. **Remove it before the portal goes online or gets real data** (`loginHelp` in `public/app.js`, `.login-help` in `public/styles.css`). The details are typed into the code, so they do not follow a password change.
 
 ## Demo data
 
-`scripts/seed.js` fills an empty database with made-up attendance (six months and this month, with varying times and pay), leave requests, a weekly timetable for the teacher, salaries, payslips, notices and holidays. It adds no accounts beyond the two above. The holiday dates are samples; check them before real use.
+`scripts/seed.js` fills an empty database with made-up attendance (six months and this month, with varying times and pay), leave requests, a weekly timetable for the teacher, salaries, payslips, notices and holidays. It adds no accounts beyond the three above, and puts the teacher in Wing 1 under the coordinator. The holiday dates are samples; check them before real use.
 
 ## Pages
 
@@ -187,6 +188,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Added a demo coordinator account for Wing 1 |
 | 2026-12-30 | Windows computer | Fixed sign-in on the live site; coordinators can see their wing and decide its leave requests |
 | 2026-12-30 | Windows computer | Organization page with positions and wings; shorter profile panel; owner can add a picture link |
 | 2026-12-30 | Windows computer | Profile became a panel like the reference site |
