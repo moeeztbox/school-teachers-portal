@@ -130,6 +130,25 @@ test('only the admin changes leave policy, and its limits apply', async (t) => {
   assert.equal((await call(teacher, '/leaves', two)).status, 400);
 });
 
+test('only the admin sets positions, wings and the photo link', async (t) => {
+  const { call, login } = await setup(t);
+  const [admin, hr, teacher] = [await login('u1@s.test'), await login('u2@s.test'), await login('u4@s.test')];
+  assert.equal((await call(teacher, '/organization')).status, 403);
+  assert.equal((await call(hr, '/wings', { name: 'W', classes: '1' })).status, 403);
+  assert.equal((await call(admin, '/users/5/position', { position: 'coordinator' })).status, 200);
+  const wing = { name: 'Wing 1', classes: 'Class 1 to 5', coordinator_id: 5, teacher_ids: [4] };
+  assert.equal((await call(admin, '/wings', wing)).status, 200);
+  assert.equal((await call(admin, '/wings', { ...wing, name: 'Wing 2', coordinator_id: 4 })).status, 400);
+  let org = (await call(admin, '/organization')).data;
+  assert.deepEqual([org.wings.length, org.wings[0].coordinator_id, org.people.find((p) => p.id === 4).wing_id], [1, 5, 1]);
+  await call(admin, '/users/5/position', { position: 'teacher' });
+  org = (await call(admin, '/organization')).data;
+  assert.equal(org.wings[0].coordinator_id, null);
+  assert.equal((await call(admin, '/photo', { photo_url: 'javascript:alert(1)' })).status, 400);
+  assert.equal((await call(admin, '/photo', { photo_url: 'https://example.com/a.jpg' })).status, 200);
+  assert.equal((await call(teacher, '/photo', { photo_url: '' })).status, 403);
+});
+
 test('dates that do not exist are rejected', () => {
   assert.equal(parseStamp('31/02/2026 08:00'), null);
 });

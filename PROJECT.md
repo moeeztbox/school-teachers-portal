@@ -73,8 +73,9 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 | Salary | Payslips with print / save as PDF; monthly salary; generate payslips |
 | Notices | Notices for all staff and this year's holidays; owner and HR send a notice to everyone or one person |
 | Notifications | Everything sent to all staff or to you, including leave decisions; the navbar shows the unread count |
-| Profile (panel from the right) | Name, email and role; theme; my details; school; admins to contact; change password; shortcuts; Sign out at the bottom |
+| Profile (panel from the right) | Name, email and role; theme; my details; school; change password; Sign out at the bottom. Owner also has a profile picture link, and no employee code or joining date. Teachers also have "My activity" shortcuts |
 | Staff | Staff list and accounts (hidden from teachers) |
+| Organization | Chart of Principal, Vice Principal and wings with their coordinator and teachers; owner sets positions and wings (owner and HR can see it) |
 | Settings | School settings, leave policy, holidays, theme (owner only) |
 
 ## Rules
@@ -117,6 +118,14 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 - A sign-in lasts 12 hours.
 - "Remove" turns an account off. Its old records are kept.
 - The owner cannot change their own role or turn off their own account.
+
+## Organization
+
+- Order: Principal, then Vice Principal, then coordinators, then teachers. The Vice Principal heads the coordinators.
+- A wing has a name, its classes (for example "Class 1 to 5"), one coordinator and its teachers. A teacher is in one wing only.
+- Position (principal, vice principal, coordinator, teacher) is separate from the sign-in role. A position does **not** give any extra permission yet: a coordinator cannot see or approve anything for their wing.
+- Only one principal. Changing a person's position removes them from the wing they led or belonged to.
+- A profile picture is an https link to an image (owner only).
 
 ## How it is built
 
@@ -176,6 +185,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Organization page with positions and wings; shorter profile panel; owner can add a picture link |
 | 2026-12-30 | Windows computer | Profile became a panel like the reference site |
 | 2026-12-30 | Windows computer | Logo, notifications and profile moved into the left navbar; Sign out moved into Profile |
 | 2026-12-30 | Windows computer | Profile page, password typed twice, themes, red sign out, notifications, admin-set passwords, leave policy and holiday settings |

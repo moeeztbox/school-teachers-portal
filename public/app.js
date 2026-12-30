@@ -5,7 +5,6 @@ let settings = {};
 let tab = 'Dashboard';
 let flash = null;
 let unread = 0;
-let admins = [];
 let profileOpen = false;
 let passwordOpen = false;
 
@@ -88,6 +87,7 @@ const ICONS = {
   Notices: 'M4 10v4h3l9 5V5l-9 5zM19 9a4 4 0 010 6',
   Staff: 'M9 4a4 4 0 100 8 4 4 0 000-8M2 21c0-4 3-6 7-6s7 2 7 6M17 5a3.5 3.5 0 010 7M18 15c3 .5 4 3 4 6',
   Settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 100 4 2 2 0 000-4M10 15a2 2 0 100 4 2 2 0 000-4',
+  Organization: 'M9 3h6v5H9zM3 16h6v5H3zM15 16h6v5h-6zM12 8v4M6 16v-4h12v4',
   Close: 'M6 6l12 12M18 6L6 18',
   Password: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4',
   Light: 'M12 8a4 4 0 100 8 4 4 0 000-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.500L19 19M19 5l-1.5 1.5M6.500 17.500L5 19',
@@ -433,6 +433,55 @@ const pages = {
     ];
   },
 
+  async Organization() {
+    const { people, wings } = await api('/organization');
+    const admin = is('admin');
+    const at = (position) => people.filter((p) => p.position === position);
+    const byId = (id) => people.find((p) => p.id === id);
+    const person = (p, title) => h('div', { class: 'node' }, h('b', {}, p ? p.name : 'Not assigned'), h('small', {}, title));
+    const heads = (position, title) => (at(position).length ? at(position).map((p) => person(p, title)) : person(null, title));
+    const wingBranch = (w) => h('li', {},
+      h('div', { class: 'wing' }, h('b', {}, w.name), h('span', {}, w.classes)),
+      person(byId(w.coordinator_id), 'Coordinator'),
+      h('ul', {}, people.filter((p) => p.wing_id === w.id).map((p) => h('li', {}, person(p, 'Teacher')))));
+    const loose = [
+      ...at('coordinator').filter((p) => !wings.some((w) => w.coordinator_id === p.id)).map((p) => [p.name, 'Coordinator without a wing']),
+      ...at('teacher').filter((p) => !p.wing_id).map((p) => [p.name, 'Teacher without a wing']),
+    ];
+
+    const wingForm = (w = {}) => {
+      const teachers = at('teacher').map((p) => {
+        const other = p.wing_id && p.wing_id !== w.id && wings.find((x) => x.id === p.wing_id);
+        return h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'teacher', value: p.id, checked: !!w.id && p.wing_id === w.id }),
+          other ? `${p.name} (now in ${other.name})` : p.name);
+      });
+      return form(w.id ? 'Save wing' : 'Add wing', [
+        field('Wing name', 'name', { value: w.name, placeholder: 'Wing 1' }),
+        field('Classes', 'classes', { value: w.classes, placeholder: 'Class 1 to 5' }),
+        select('Coordinator', 'coordinator_id', [['', 'Not assigned'], ...at('coordinator').map((p) => [p.id, p.name])], w.coordinator_id || ''),
+        h('fieldset', {}, h('legend', {}, 'Teachers in this wing'), teachers.length ? teachers : h('p', { class: 'hint' }, 'No teachers yet.')),
+        w.id && button('Delete wing', () => {
+          if (confirm(`Delete ${w.name}? Its teachers stay in the staff list.`)) act(() => api(`/wings/${w.id}/delete`, {}), 'Deleted.');
+        }),
+      ], (v, el) => act(() => api('/wings', {
+        ...v, id: w.id, teacher_ids: [...el.querySelectorAll('input[name=teacher]:checked')].map((c) => Number(c.value)),
+      }), 'Saved.'));
+    };
+    const POSITIONS = [['', 'No position'], ['principal', 'Principal'], ['vice_principal', 'Vice Principal'], ['coordinator', 'Coordinator'], ['teacher', 'Teacher']];
+
+    return [
+      card('School structure', h('div', { class: 'level' }, heads('principal', 'Principal')),
+        h('div', { class: 'level' }, heads('vice_principal', 'Vice Principal')),
+        wings.length ? h('ul', { class: 'wings' }, wings.map(wingBranch)) : h('p', { class: 'hint' }, 'No wings yet.'),
+        loose.length > 0 && h('div', {}, h('h3', {}, 'Not placed in a wing'), table(['Name', 'Position'], loose))),
+      admin && card('Positions', h('p', { class: 'hint' }, 'Add new people on the Staff page, then give them a position here.'),
+        h('div', { class: 'positions' }, people.map((p) => select(p.name, 'position', POSITIONS, p.position, {
+          onchange: (e) => act(() => api(`/users/${p.id}/position`, { position: e.target.value }), 'Position saved.'),
+        })))),
+      admin && card('Wings', h('div', { class: 'rows' }, wings.map(wingForm), wingForm())),
+    ];
+  },
+
   async Settings() {
     const [types, news] = await Promise.all([api('/leave-types'), api('/notices')]);
     const typeForm = (t = {}) => form(t.id ? 'Save' : 'Add leave type', [
@@ -505,7 +554,7 @@ function loginPage() {
 const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
 
 const tabsFor = () => ['Dashboard', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
-  is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Notifications'].filter(Boolean);
+  is('admin', 'hr', 'accounts') && 'Staff', is('admin', 'hr') && 'Organization', is('admin') && 'Settings', 'Notifications'].filter(Boolean);
 
 const signOut = () => h('button', { type: 'button', class: 'signout', onclick: () => act(async () => { await api('/logout', {}); me = null; }, undefined, 'Signing out…', 600) }, 'Sign out');
 
@@ -526,31 +575,41 @@ const section = (title, ...body) => h('section', {}, h('h3', {}, title), ...body
 const link = (name, label, onclick, extra) => h('button', { type: 'button', class: 'link', onclick }, icon(name), label, extra);
 
 function drawer() {
-  const manages = is('admin', 'hr', 'accounts');
+  const admin = is('admin');
   const password = h('div', { class: passwordOpen ? '' : 'hidden' }, passwordCard());
+  const details = [['Designation', me.designation], ['Phone', me.phone],
+    ...(admin ? [] : [['Employee code', me.employee_code], ['Joining date', me.joining_date]])];
   return h('div', { class: 'drawer-back', onclick: (e) => { if (e.target === e.currentTarget) closeProfile(); } },
     h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Profile' },
       h('div', { class: 'drawer-head' }, h('h2', {}, 'Profile'),
         h('button', { type: 'button', class: 'close', 'aria-label': 'Close profile', onclick: closeProfile }, icon('Close'))),
       h('div', { class: 'drawer-body' },
         message(),
-        h('div', { class: 'who' }, h('span', { class: 'initial' }, me.name.slice(0, 1).toUpperCase()),
+        h('div', { class: 'who' }, face(me, 'initial'),
           h('div', {}, h('b', {}, me.name), h('span', {}, me.email), h('span', { class: 'tag' }, roleName(me.role)))),
+        admin && section('Profile picture', form('Save picture', [
+          field('Image link (https://)', 'photo_url', { type: 'url', required: false, value: me.photo_url, placeholder: 'https://…' }),
+        ], (v) => act(() => api('/photo', v), 'Picture saved.'))),
         section('Appearance', themeButtons(), autoHint()),
-        section('My details', h('dl', { class: 'details' }, [
-          ['Designation', me.designation], ['Phone', me.phone], ['Employee code', me.employee_code], ['Joining date', me.joining_date],
-        ].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v || '—'))))),
+        section('My details', h('dl', { class: 'details' }, details.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v || '—'))))),
         section('School', h('p', { class: 'box' }, settings.school_name)),
-        section('Admins', admins.map((a) => h('p', { class: 'person' }, h('b', {}, a.name), h('span', {}, a.email))),
-          me.role === 'teacher' && h('p', { class: 'hint' }, 'Forgot your password? Ask an admin to set a new one.')),
-        manages && section('Staff', link('Staff', 'View staff', () => goTo('Staff'))),
         section('Privacy and security', link('Password', 'Change password', () => {
           passwordOpen = !passwordOpen;
           password.classList.toggle('hidden', !passwordOpen);
         }), password),
-        section('My activity', link('Attendance', 'My attendance', () => goTo('Attendance')),
+        !admin && section('My activity', link('Attendance', 'My attendance', () => goTo('Attendance')),
           link('Leaves', 'My leaves', () => goTo('Leaves')))),
       h('div', { class: 'drawer-foot' }, signOut())));
+}
+
+// The person's photo, or their first letter when there is none or the link does not work.
+function face(person, className) {
+  const box = h('span', { class: className }, person.name.slice(0, 1).toUpperCase());
+  if (person.photo_url) {
+    const img = h('img', { src: person.photo_url, alt: '', referrerpolicy: 'no-referrer', onerror: () => img.remove() });
+    box.append(img);
+  }
+  return box;
 }
 
 // The left navbar around a page: school on top, menu in the middle, notifications and profile below.
@@ -567,7 +626,7 @@ const frame = (...content) => {
         !me.must_change_password && item('Notifications', icon('Notifications'), h('span', { class: 'label' }, 'Notifications'),
           unread > 0 && h('span', { class: 'badge', 'aria-label': `${unread} new` }, String(unread))),
         !me.must_change_password && h('button', { type: 'button', title: 'Profile', 'aria-haspopup': 'dialog', onclick: openProfile },
-          h('span', { class: 'avatar' }, me.name.slice(0, 1).toUpperCase()),
+          face(me, 'avatar'),
           h('span', { class: 'label' }, h('b', {}, me.name), h('small', {}, roleName(me.role)))))),
     h('main', {},
       (tab !== 'Dashboard' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
@@ -586,7 +645,7 @@ async function render() {
     root.replaceChildren(...frame(skeleton()));
   }
   try {
-    ({ user: me, settings, unread, admins } = await api('/me'));
+    ({ user: me, settings, unread } = await api('/me'));
   } catch {
     me = null;
   }

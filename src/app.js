@@ -38,7 +38,7 @@ function createApp(db) {
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.set({
-      'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+      'Content-Security-Policy': "default-src 'self'; img-src 'self' https:; frame-ancestors 'none'",
       'X-Content-Type-Options': 'nosniff',
     });
     next();
@@ -117,7 +117,6 @@ function createApp(db) {
   );
   api.get('/me', (req, res) => res.json({
     user: publicUser(req.user), settings: getSettings(db), unread: inbox(req.user.id).filter((n) => !n.seen).length,
-    admins: all("SELECT name, email FROM users WHERE role = 'admin' AND active = 1 ORDER BY name"),
   }));
   api.post('/password', (req, res) => {
     const { current, next: password, confirm } = req.body;
@@ -210,6 +209,56 @@ function createApp(db) {
     run('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?', auth.hashPassword(password), user.id);
     run('DELETE FROM sessions WHERE user_id = ?', user.id);
     res.json({ temporaryPassword: password });
+  });
+
+  // ---------- profile photo (a link to an image) ----------
+  api.post('/photo', allow('admin'), (req, res) => {
+    const url = typeof req.body.photo_url === 'string' ? req.body.photo_url.trim() : '';
+    if (url && (!/^https:\/\/\S+$/.test(url) || url.length > 500)) fail('Paste an image link that starts with https://');
+    run('UPDATE users SET photo_url = ? WHERE id = ?', url, req.user.id);
+    res.json({ ok: true });
+  });
+
+  // ---------- organization: positions and wings ----------
+  const POSITIONS = ['', 'principal', 'vice_principal', 'coordinator', 'teacher'];
+  api.get('/organization', allow('admin', 'hr'), (req, res) => res.json({
+    people: all(`SELECT id, name, designation, wing_id,
+      CASE WHEN position = '' AND role = 'teacher' THEN 'teacher' ELSE position END AS position
+      FROM users WHERE active = 1 ORDER BY name`),
+    wings: all('SELECT * FROM wings ORDER BY name'),
+  }));
+  api.post('/users/:id/position', allow('admin'), (req, res) => {
+    const user = findUser(req.params.id);
+    const position = POSITIONS.includes(req.body.position) ? req.body.position : fail('Choose a position.');
+    if (position === 'principal' && get("SELECT 1 FROM users WHERE position = 'principal' AND active = 1 AND id <> ?", user.id)) {
+      fail('There is already a principal. Change that person first.');
+    }
+    run('UPDATE users SET position = ? WHERE id = ?', position, user.id);
+    if (position !== 'coordinator') run('UPDATE wings SET coordinator_id = NULL WHERE coordinator_id = ?', user.id);
+    if (position !== 'teacher') run('UPDATE users SET wing_id = NULL WHERE id = ?', user.id);
+    res.json({ ok: true });
+  });
+  const isTeacher = "(position = 'teacher' OR (position = '' AND role = 'teacher'))";
+  api.post('/wings', allow('admin'), (req, res) => {
+    const name = text(req.body.name, 'Wing name', 60);
+    const classes = text(req.body.classes, 'Classes', 100);
+    const coordinator = req.body.coordinator_id ? findUser(req.body.coordinator_id) : null;
+    if (coordinator && (coordinator.position !== 'coordinator' || !coordinator.active)) fail('Choose a coordinator.');
+    const teachers = (Array.isArray(req.body.teacher_ids) ? req.body.teacher_ids : []).map((id) => findUser(id).id);
+    let id = Number(req.body.id) || null;
+    unique(() => {
+      if (id) run('UPDATE wings SET name = ?, classes = ?, coordinator_id = ? WHERE id = ?', name, classes, coordinator?.id ?? null, id);
+      else id = Number(run('INSERT INTO wings (name, classes, coordinator_id) VALUES (?, ?, ?)', name, classes, coordinator?.id ?? null).lastInsertRowid);
+    }, 'A wing with this name already exists.');
+    run('UPDATE users SET wing_id = NULL WHERE wing_id = ?', id);
+    for (const teacher of teachers) run(`UPDATE users SET wing_id = ? WHERE id = ? AND ${isTeacher}`, id, teacher);
+    res.json({ ok: true });
+  });
+  api.post('/wings/:id/delete', allow('admin'), (req, res) => {
+    const id = Number(req.params.id);
+    run('UPDATE users SET wing_id = NULL WHERE wing_id = ?', id);
+    run('DELETE FROM wings WHERE id = ?', id);
+    res.json({ ok: true });
   });
 
   // ---------- attendance ----------

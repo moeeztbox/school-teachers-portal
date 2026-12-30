@@ -117,6 +117,8 @@ const notice = db.prepare('INSERT INTO notices (title, body, date) VALUES (?, ?,
 ].forEach(([title, body, offset]) => notice.run(title, body, shift(offset)));
 db.prepare('INSERT INTO notices (title, body, date, user_id) VALUES (?, ?, ?, ?)')
   .run('Class register', 'Please bring your Class 8 attendance register to the office.', shift(-2), teacherId);
+const wing = db.prepare("INSERT INTO wings (name, classes) VALUES ('Wing 1', 'Class 1 to 5')").run().lastInsertRowid;
+db.prepare("UPDATE users SET position = 'teacher', wing_id = ? WHERE id = ?").run(wing, teacherId);
 db.exec('COMMIT');
 
 console.log(`Demo data added. Sign in with any of these (password ${DEMO_PASSWORD}):`);

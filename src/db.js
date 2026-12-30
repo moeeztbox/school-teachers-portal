@@ -88,6 +88,12 @@ CREATE TABLE IF NOT EXISTS notice_reads (
   notice_id INTEGER NOT NULL,
   PRIMARY KEY (user_id, notice_id)
 );
+CREATE TABLE IF NOT EXISTS wings (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  classes TEXT NOT NULL,
+  coordinator_id INTEGER REFERENCES users(id)
+);
 CREATE TABLE IF NOT EXISTS holidays (
   date TEXT PRIMARY KEY,
   name TEXT NOT NULL
@@ -116,6 +122,9 @@ function openDb(file = process.env.DB_FILE || path.join(__dirname, '..', 'data',
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
     }
   };
+  addColumn('users', 'position', "TEXT NOT NULL DEFAULT ''"); // principal, vice_principal, coordinator, teacher
+  addColumn('users', 'wing_id', 'INTEGER REFERENCES wings(id)'); // the wing a teacher belongs to
+  addColumn('users', 'photo_url', "TEXT NOT NULL DEFAULT ''");
   addColumn('notices', 'user_id', 'INTEGER REFERENCES users(id)'); // empty = for everyone
   addColumn('leave_types', 'max_per_request', 'INTEGER NOT NULL DEFAULT 0'); // 0 = no limit
   addColumn('leave_types', 'notice_days', 'INTEGER NOT NULL DEFAULT 0'); // apply this many days early
