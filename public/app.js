@@ -4,6 +4,17 @@ let me = null;
 let settings = {};
 let tab = 'Dashboard';
 let flash = null;
+let unread = 0;
+
+// Light, dark, or auto. Auto is dark from 6 pm to 6 am in Karachi.
+const savedTheme = () => { try { return localStorage.getItem('theme') || 'light'; } catch { return 'light'; } };
+let theme = savedTheme();
+function applyTheme() {
+  const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Karachi' }).format(new Date()));
+  document.documentElement.dataset.theme = theme === 'auto' ? (hour >= 18 || hour < 6 ? 'dark' : 'light') : theme;
+}
+applyTheme();
+setInterval(applyTheme, 60000);
 
 // Build elements without innerHTML, so typed text can never run as code.
 function h(tag, props = {}, ...children) {
@@ -71,10 +82,11 @@ const ICONS = {
   Leaves: 'M5 19C5 9 12 4 20 4c0 9-5 15-13 14M5 21c2-6 6-9 10-11',
   Timetable: 'M12 3a9 9 0 100 18 9 9 0 000-18M12 7v5l4 2',
   Salary: 'M3 6h18v12H3zM12 9a3 3 0 100 6 3 3 0 000-6',
-  Notices: 'M6 16V10a6 6 0 0112 0v6l2 2H4zM10 21h4',
+  Notices: 'M4 10v4h3l9 5V5l-9 5zM19 9a4 4 0 010 6',
   Staff: 'M9 4a4 4 0 100 8 4 4 0 000-8M2 21c0-4 3-6 7-6s7 2 7 6M17 5a3.5 3.5 0 010 7M18 15c3 .5 4 3 4 6',
   Settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 100 4 2 2 0 000-4M10 15a2 2 0 100 4 2 2 0 000-4',
-  Password: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4',
+  Profile: 'M12 3a5 5 0 100 10 5 5 0 000-10M4 21c0-4 4-6 8-6s8 2 8 6',
+  Notifications: 'M6 16V10a6 6 0 0112 0v6l2 2H4zM10 21h4',
   Back: 'M19 12H5M11 6l-6 6 6 6',
 };
 function icon(name) {
@@ -197,12 +209,33 @@ let weekDay = new Date().getDay() || 1; // timetable day shown; Sunday opens Mon
 async function staffPicker(...roles) {
   if (!is(...roles)) return { id: me.id, node: null };
   const users = (await api('/users')).filter((u) => u.active);
-  const id = users.some((u) => u.id === selected) ? selected : me.id;
+  // Timetables are about teachers, so open on the first one.
+  const first = (tab === 'Timetable' && users.find((u) => u.role === 'teacher')?.id) || me.id;
+  const id = users.some((u) => u.id === selected) ? selected : first;
   const node = select('Staff member', 'staff', users.map((u) => [u.id, `${u.name} (${u.employee_code})`]), id, {
     onchange: (e) => { selected = Number(e.target.value); render(); },
   });
   return { id, node };
 }
+const themeCard = () => card('Appearance',
+  h('div', { class: 'themes', role: 'group', 'aria-label': 'Theme' }, ['light', 'dark', 'auto'].map((name) =>
+    h('button', { type: 'button', class: theme === name ? 'on' : '', 'aria-pressed': String(theme === name), onclick: () => {
+      theme = name;
+      try { localStorage.setItem('theme', name); } catch { /* private browsing */ }
+      applyTheme();
+      render();
+    } }, name[0].toUpperCase() + name.slice(1)))),
+  h('p', { class: 'hint' }, 'Auto follows Karachi time: dark from 6 pm to 6 am.'));
+
+const passwordCard = () => card('Change password', form('Change password', [
+  field('Current password', 'current', { type: 'password', autocomplete: 'current-password' }),
+  field('New password (8 or more)', 'next', { type: 'password', minlength: 8, autocomplete: 'new-password' }),
+  field('New password again', 'confirm', { type: 'password', minlength: 8, autocomplete: 'new-password' }),
+], (v) => act(async () => {
+  if (v.next !== v.confirm) throw new Error('The two new passwords do not match.');
+  await api('/password', v);
+}, 'Password changed.')));
+
 const monthPicker = () =>
   h('label', {}, 'Month', h('input', { type: 'month', value: month, onchange: (e) => { month = e.target.value || month; render(); } }));
 
@@ -332,13 +365,16 @@ const pages = {
 
   async Notices() {
     const data = await api('/notices');
+    const people = is('admin', 'hr') ? await api('/users') : [];
     return [
       card('Notices', table(['Date', 'Title', 'Message', ''], data.notices.map((n) => [n.date, n.title, n.body,
         is('admin', 'hr') ? button('Delete', () => act(() => api(`/notices/${n.id}/delete`, {}), 'Deleted.')) : ' ']))),
       card('Holidays', table(['Date', 'Name'], data.holidays.map((d) => [d.date, d.name]))),
-      is('admin', 'hr') && card('Post a notice', form('Post', [field('Title', 'title'), field('Message', 'body')],
-        (v) => act(() => api('/notices', v), 'Posted.'))),
-      is('admin', 'hr') && card('Add a holiday', form('Add', [field('Date', 'date', { type: 'date' }), field('Name', 'name')],
+      is('admin', 'hr') && card('Send a notice', form('Send', [
+        select('To', 'user_id', [['', 'All staff'], ...people.filter((u) => u.active && u.id !== me.id).map((u) => [u.id, u.name])]),
+        field('Title', 'title'), field('Message', 'body'),
+      ], (v) => act(() => api('/notices', v), 'Sent.'))),
+      is('hr') && card('Add a holiday', form('Add', [field('Date', 'date', { type: 'date' }), field('Name', 'name')],
         (v) => act(() => api('/holidays', v), 'Added.'))),
     ];
   },
@@ -356,6 +392,13 @@ const pages = {
       field('Phone', 'phone', { required: false, value: u.phone }),
       field('Joining date', 'joining_date', { type: 'date', value: u.joining_date || now() }),
     ];
+    const passwordField = () => field('Password (empty = make one for me)', 'password', { required: false, minlength: 8, autocomplete: 'off' });
+    const resetPassword = (u) => {
+      editBox.replaceChildren(card(`Set a new password for ${u.name}`,
+        h('p', {}, 'Give it to them yourself. They must change it when they next sign in.'),
+        form('Set password', [passwordField()], (v) => act(() => api(`/users/${u.id}/reset-password`, v), showPassword))));
+      editBox.scrollIntoView();
+    };
     const editBox = h('div');
     const edit = (u) => {
       editBox.replaceChildren(card(`Edit ${u.name}`, form('Save changes', fields(u),
@@ -372,31 +415,64 @@ const pages = {
               act(() => api(`/users/${u.id}/active`, { active: !u.active }), u.active ? 'Removed.' : 'Restored.');
             }
           }),
-          u.id !== me.id && button('Reset password', () => {
-            if (confirm(`Reset the password of ${u.name}?`)) act(() => api(`/users/${u.id}/reset-password`, {}), showPassword);
-          }),
+          u.id !== me.id && button('Reset password', () => resetPassword(u)),
         ] : ' ',
       ]))),
       is('admin', 'hr') && editBox,
-      is('admin', 'hr') && card('Add a staff member', form('Add', fields(), (v) => act(() => api('/users', v), showPassword))),
+      is('admin', 'hr') && card('Add a staff member', form('Add', [...fields(), passwordField()], (v) => act(() => api('/users', v), showPassword))),
     ];
   },
 
   async Settings() {
-    return [card('School settings', form('Save', [
-      field('School name', 'school_name', { value: settings.school_name }),
-      field('Start time', 'start_time', { type: 'time', value: settings.start_time }),
-      field('End time', 'end_time', { type: 'time', value: settings.end_time }),
-      field('Late after (grace minutes)', 'grace_minutes', { type: 'number', min: 0, max: 59, value: settings.grace_minutes }),
-      field('Weekly off (0 = Sunday)', 'weekly_off', { required: false, value: settings.weekly_off }),
-    ], (v) => act(() => api('/settings', v), 'Saved.')))];
+    const [types, news] = await Promise.all([api('/leave-types'), api('/notices')]);
+    const typeForm = (t = {}) => form(t.id ? 'Save' : 'Add leave type', [
+      field('Name', 'name', { value: t.name }),
+      field('Days per year', 'days_per_year', { type: 'number', min: 0, max: 365, value: t.days_per_year }),
+      field('Most days at once (0 = any)', 'max_per_request', { type: 'number', min: 0, max: 365, value: t.max_per_request || 0 }),
+      field('Apply days early (0 = any)', 'notice_days', { type: 'number', min: 0, max: 365, value: t.notice_days || 0 }),
+      select('Pay', 'paid', [['1', 'Paid'], ['', 'Unpaid']], t.paid === 0 ? '' : '1'),
+      t.id && button('Delete', () => {
+        if (confirm(`Delete the leave type ${t.name}?`)) act(() => api(`/leave-types/${t.id}/delete`, {}), 'Deleted.');
+      }),
+    ], (v) => act(() => api('/leave-types', { ...v, id: t.id }), 'Saved.'));
+    return [
+      card('School settings', form('Save', [
+        field('School name', 'school_name', { value: settings.school_name }),
+        field('Start time', 'start_time', { type: 'time', value: settings.start_time }),
+        field('End time', 'end_time', { type: 'time', value: settings.end_time }),
+        field('Late after (grace minutes)', 'grace_minutes', { type: 'number', min: 0, max: 59, value: settings.grace_minutes }),
+        field('Weekly off (0 = Sunday)', 'weekly_off', { required: false, value: settings.weekly_off }),
+      ], (v) => act(() => api('/settings', v), 'Saved.'))),
+      card('Leave policy', h('div', { class: 'rows' }, types.map(typeForm), typeForm())),
+      card('Holidays', table(['Date', 'Name', ''], news.holidays.map((d) => [d.date, d.name,
+        button('Delete', () => act(() => api(`/holidays/${d.date}/delete`, {}), 'Deleted.'))]))),
+      card('Add a holiday', form('Add', [field('Date', 'date', { type: 'date' }), field('Name', 'name')],
+        (v) => act(() => api('/holidays', v), 'Added.'))),
+      themeCard(),
+    ];
   },
 
-  async Password() {
-    return [card('Change password', form('Change password', [
-      field('Current password', 'current', { type: 'password', autocomplete: 'current-password' }),
-      field('New password (8 or more)', 'next', { type: 'password', minlength: 8, autocomplete: 'new-password' }),
-    ], (v) => act(async () => { await api('/password', v); tab = 'Dashboard'; }, 'Password changed.')))];
+  async Notifications() {
+    const items = await api('/notifications');
+    if (items.some((n) => !n.seen)) await api('/notifications/read', {});
+    unread = 0;
+    return [card('All notifications', items.length
+      ? h('ul', { class: 'notes' }, items.map((n) => h('li', { class: n.seen ? '' : 'new' },
+        h('div', {}, h('b', {}, n.title), tag(n.user_id ? 'personal' : 'everyone'), !n.seen && tag('new')),
+        h('p', {}, n.body), h('small', {}, n.date))))
+      : h('p', {}, 'No notifications yet.'))];
+  },
+
+  async Profile() {
+    if (me.must_change_password) return [passwordCard()];
+    return [
+      card('My details', h('dl', { class: 'details' }, [
+        ['Name', me.name], ['Email', me.email], ['Role', roleName(me.role)], ['Designation', me.designation],
+        ['Phone', me.phone], ['Employee code', me.employee_code], ['Joining date', me.joining_date],
+      ].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v || '—'))))),
+      passwordCard(),
+      themeCard(),
+    ];
   },
 };
 
@@ -427,17 +503,21 @@ function loginPage() {
 const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
 
 const tabsFor = () => ['Dashboard', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
-  is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Password'].filter(Boolean);
+  is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Notifications', 'Profile'].filter(Boolean);
 
 // The top bar and menu around a page.
 const frame = (...content) => [
   h('header', {},
     h('div', { class: 'brand' }, h('img', { src: '/img/logo.jpg', alt: '' }),
       h('div', {}, h('h1', {}, settings.school_name), h('span', {}, 'Teacher Portal'))),
-    h('div', { class: 'user' }, h('div', {}, h('b', {}, me.name), h('span', {}, roleName(me.role))),
-      button('Sign out', () => act(async () => { await api('/logout', {}); me = null; }, undefined, 'Signing out…', 600)))),
+    h('div', { class: 'user' },
+      !me.must_change_password && h('button', { type: 'button', class: 'round', title: 'Notifications', 'aria-label': `Notifications, ${unread} new`, onclick: () => goTo('Notifications') },
+        icon('Notifications'), unread > 0 && h('span', { class: 'badge' }, String(unread))),
+      h('button', { type: 'button', class: 'profile', title: 'My profile', onclick: () => goTo('Profile') },
+        h('span', { class: 'avatar' }, icon('Profile')), h('span', {}, h('b', {}, me.name), h('small', {}, roleName(me.role)))),
+      h('button', { type: 'button', class: 'signout', onclick: () => act(async () => { await api('/logout', {}); me = null; }, undefined, 'Signing out…', 600) }, 'Sign out'))),
   h('div', { class: 'shell' },
-    h('nav', {}, (me.must_change_password ? ['Password'] : tabsFor()).map((t) =>
+    h('nav', {}, (me.must_change_password ? ['Profile'] : tabsFor()).map((t) =>
       h('button', { type: 'button', class: t === tab ? 'on' : '', 'aria-current': t === tab && 'page', onclick: () => goTo(t) }, icon(t), t))),
     h('main', {},
       (tab !== 'Dashboard' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
@@ -456,7 +536,7 @@ async function render() {
     root.replaceChildren(...frame(skeleton()));
   }
   try {
-    ({ user: me, settings } = await api('/me'));
+    ({ user: me, settings, unread } = await api('/me'));
   } catch {
     me = null;
   }
@@ -464,7 +544,7 @@ async function render() {
   if (!me) { selected = null; drawn = null; visited.length = 0; root.replaceChildren(loginPage()); flash = null; return; }
 
   const tabs = tabsFor();
-  if (me.must_change_password) tab = 'Password';
+  if (me.must_change_password) tab = 'Profile';
   else if (!tabs.includes(tab)) tab = 'Dashboard';
 
   let content;

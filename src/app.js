@@ -24,6 +24,12 @@ const money = (value, label) => {
   return n;
 };
 const tempPassword = () => crypto.randomBytes(9).toString('base64url');
+// The admin may type a password; left empty, one is generated.
+const chosenPassword = (value) => {
+  if (!value) return tempPassword();
+  if (typeof value !== 'string' || value.length < 8 || value.length > 100) fail('Password needs at least 8 characters.');
+  return value;
+};
 
 function createApp(db) {
   const app = express();
@@ -102,9 +108,19 @@ function createApp(db) {
     run('DELETE FROM sessions WHERE token_hash = ?', auth.sha256(req.token));
     res.clearCookie('session').json({ ok: true });
   });
-  api.get('/me', (req, res) => res.json({ user: publicUser(req.user), settings: getSettings(db) }));
+  // Notices for everyone, plus the ones sent only to this person.
+  const inbox = (userId) => all(
+    `SELECT n.*, r.notice_id IS NOT NULL AS seen FROM notices n
+     LEFT JOIN notice_reads r ON r.notice_id = n.id AND r.user_id = ?
+     WHERE n.user_id IS NULL OR n.user_id = ? ORDER BY n.id DESC LIMIT 100`,
+    userId, userId,
+  );
+  api.get('/me', (req, res) => res.json({
+    user: publicUser(req.user), settings: getSettings(db), unread: inbox(req.user.id).filter((n) => !n.seen).length,
+  }));
   api.post('/password', (req, res) => {
-    const { current, next: password } = req.body;
+    const { current, next: password, confirm } = req.body;
+    if (confirm !== undefined && confirm !== password) fail('The two new passwords do not match.');
     if (!auth.verifyPassword(String(current || ''), req.user.password_hash)) fail('Current password is wrong.');
     if (typeof password !== 'string' || password.length < 8) fail('New password needs at least 8 characters.');
     if (password === current) fail('New password must be different.');
@@ -134,11 +150,11 @@ function createApp(db) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(u.email)) fail('Email is not valid.');
     return u;
   };
-  const unique = (fn) => {
+  const unique = (fn, message = 'That email or employee code is already used.') => {
     try {
       return fn();
     } catch (e) {
-      if (/UNIQUE/.test(e.message)) fail('That email or employee code is already used.');
+      if (/UNIQUE/.test(e.message)) fail(message);
       throw e;
     }
   };
@@ -149,7 +165,7 @@ function createApp(db) {
   api.post('/users', allow('admin', 'hr'), (req, res) => {
     const u = userFields(req.body);
     if (!canManage(req.user, u.role)) fail('HR can only add teachers.', 403);
-    const password = tempPassword();
+    const password = chosenPassword(req.body.password);
     unique(() =>
       run(
         `INSERT INTO users (employee_code, name, email, role, designation, phone, joining_date, password_hash)
@@ -189,7 +205,7 @@ function createApp(db) {
   api.post('/users/:id/reset-password', allow('admin', 'hr'), (req, res) => {
     const user = managed(req);
     if (user.id === req.user.id) fail('Use "Change password" for your own account.');
-    const password = tempPassword();
+    const password = chosenPassword(req.body.password);
     run('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?', auth.hashPassword(password), user.id);
     run('DELETE FROM sessions WHERE user_id = ?', user.id);
     res.json({ temporaryPassword: password });
@@ -215,7 +231,7 @@ function createApp(db) {
   // ---------- leaves ----------
   const balances = (userId, year) =>
     all(
-      `SELECT t.id, t.name, t.days_per_year AS total, t.paid,
+      `SELECT t.id, t.name, t.days_per_year AS total, t.paid, t.max_per_request, t.notice_days,
          COALESCE(SUM(CASE WHEN l.status = 'approved' THEN l.days END), 0) AS used,
          COALESCE(SUM(CASE WHEN l.status = 'pending' THEN l.days END), 0) AS pending
        FROM leave_types t
@@ -250,6 +266,13 @@ function createApp(db) {
       req.user.id, to, from,
     )) fail('You already have a leave request for these dates.');
     if (days > type.left - type.pending) fail(`Not enough ${type.name} leave left.`);
+    if (type.max_per_request && days > type.max_per_request) {
+      fail(`${type.name} leave: at most ${type.max_per_request} day(s) in one request.`);
+    }
+    if (type.notice_days) {
+      const earliest = new Date(Date.parse(lib.today()) + type.notice_days * 864e5).toISOString().slice(0, 10);
+      if (from < earliest) fail(`${type.name} leave must be applied ${type.notice_days} day(s) early.`);
+    }
     run(
       'INSERT INTO leaves (user_id, type_id, from_date, to_date, days, reason) VALUES (?, ?, ?, ?, ?, ?)',
       req.user.id, type.id, from, to, days, optional(req.body.reason, 500),
@@ -270,6 +293,8 @@ function createApp(db) {
     if (leave.status !== 'pending') fail('This request was already decided.');
     if (leave.user_id === req.user.id && req.user.role !== 'admin') fail('You cannot decide your own leave.', 403);
     run('UPDATE leaves SET status = ?, decided_by = ? WHERE id = ?', status, req.user.id, leave.id);
+    run('INSERT INTO notices (title, body, date, user_id) VALUES (?, ?, ?, ?)', `Leave ${status}`,
+      `Your leave from ${leave.from_date} to ${leave.to_date} was ${status}.`, lib.today(), leave.user_id);
     res.json({ ok: true });
   });
 
@@ -352,16 +377,25 @@ function createApp(db) {
   // ---------- notices, holidays, settings ----------
   api.get('/notices', (req, res) =>
     res.json({
-      notices: all('SELECT * FROM notices ORDER BY id DESC LIMIT 50'),
+      notices: all('SELECT * FROM notices WHERE user_id IS NULL ORDER BY id DESC LIMIT 50'),
       holidays: all('SELECT * FROM holidays WHERE date >= ? ORDER BY date', `${lib.today().slice(0, 4)}-01-01`),
     }),
   );
+  api.get('/notifications', (req, res) => res.json(inbox(req.user.id)));
+  api.post('/notifications/read', (req, res) => {
+    for (const n of inbox(req.user.id).filter((x) => !x.seen)) {
+      run('INSERT OR IGNORE INTO notice_reads VALUES (?, ?)', req.user.id, n.id);
+    }
+    res.json({ ok: true });
+  });
   api.post('/notices', allow('admin', 'hr'), (req, res) => {
-    run('INSERT INTO notices (title, body, date) VALUES (?, ?, ?)',
-      text(req.body.title, 'Title', 150), text(req.body.body, 'Message', 2000), lib.today());
+    const to = req.body.user_id ? findUser(req.body.user_id).id : null;
+    run('INSERT INTO notices (title, body, date, user_id) VALUES (?, ?, ?, ?)',
+      text(req.body.title, 'Title', 150), text(req.body.body, 'Message', 2000), lib.today(), to);
     res.status(201).json({ ok: true });
   });
   api.post('/notices/:id/delete', allow('admin', 'hr'), (req, res) => {
+    run('DELETE FROM notice_reads WHERE notice_id = ?', Number(req.params.id));
     run('DELETE FROM notices WHERE id = ?', Number(req.params.id));
     res.json({ ok: true });
   });
@@ -370,6 +404,36 @@ function createApp(db) {
     run('INSERT OR REPLACE INTO holidays VALUES (?, ?)', req.body.date, text(req.body.name, 'Name', 100));
     res.status(201).json({ ok: true });
   });
+  api.post('/holidays/:date/delete', allow('admin', 'hr'), (req, res) => {
+    run('DELETE FROM holidays WHERE date = ?', req.params.date);
+    res.json({ ok: true });
+  });
+
+  // ---------- leave policy ----------
+  api.get('/leave-types', (req, res) => res.json(all('SELECT * FROM leave_types ORDER BY id')));
+  api.post('/leave-types', allow('admin'), (req, res) => {
+    const count = (value, label) => {
+      const n = Number(value || 0);
+      if (!Number.isInteger(n) || n < 0 || n > 365) fail(`${label} must be 0 to 365.`);
+      return n;
+    };
+    const values = [
+      text(req.body.name, 'Name', 40), count(req.body.days_per_year, 'Days per year'), req.body.paid ? 1 : 0,
+      count(req.body.max_per_request, 'Days in one request'), count(req.body.notice_days, 'Days of notice'),
+    ];
+    unique(() => (req.body.id
+      ? run('UPDATE leave_types SET name = ?, days_per_year = ?, paid = ?, max_per_request = ?, notice_days = ? WHERE id = ?', ...values, Number(req.body.id))
+      : run('INSERT INTO leave_types (name, days_per_year, paid, max_per_request, notice_days) VALUES (?, ?, ?, ?, ?)', ...values)),
+    'A leave type with this name already exists.');
+    res.json({ ok: true });
+  });
+  api.post('/leave-types/:id/delete', allow('admin'), (req, res) => {
+    const id = Number(req.params.id);
+    if (get('SELECT 1 FROM leaves WHERE type_id = ?', id)) fail('This type has leave requests, so it cannot be deleted. Set its days to 0 instead.');
+    run('DELETE FROM leave_types WHERE id = ?', id);
+    res.json({ ok: true });
+  });
+
   api.post('/settings', allow('admin'), (req, res) => {
     const { school_name, start_time, end_time, grace_minutes, weekly_off } = req.body;
     if (!lib.isTime(start_time) || !lib.isTime(end_time)) fail('Times must look like 08:00.');

@@ -115,6 +115,8 @@ const notice = db.prepare('INSERT INTO notices (title, body, date) VALUES (?, ?,
   ['Winter timings', 'School starts at 8:00 AM. Please be on time for assembly.', -3],
   ['Parent teacher meeting', 'Keep student results ready for the parent teacher meeting.', -1],
 ].forEach(([title, body, offset]) => notice.run(title, body, shift(offset)));
+db.prepare('INSERT INTO notices (title, body, date, user_id) VALUES (?, ?, ?, ?)')
+  .run('Class register', 'Please bring your Class 8 attendance register to the office.', shift(-2), teacherId);
 db.exec('COMMIT');
 
 console.log(`Demo data added. Sign in with any of these (password ${DEMO_PASSWORD}):`);

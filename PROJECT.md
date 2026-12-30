@@ -16,6 +16,9 @@ The school is **National Public High School** and the portal is called **Teacher
 
 Keep new screens in this style.
 
+- Themes: Light (default), Dark, and Auto (dark 18:00 to 06:00 Karachi time). The choice is saved on the device. Use the colour variables in `public/styles.css` so new screens work in both.
+- Sign out is red. The top bar has the notification bell and a profile button.
+
 - Images: `public/img/logo.jpg` (school logo) and `public/img/school.jpg` (school building), both supplied by the owner.
 - Colours come from the logo: navy `#2e3192`, blue `#0b87c9`, yellow `#ffe500`, white. They are set at the top of `public/styles.css`.
 - Mottos from the building: "Knowledge is Power" and "We Build Minds".
@@ -67,10 +70,11 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 | Leaves | Balances, apply, cancel a pending request; staff requests to approve or reject |
 | Timetable | Monday to Saturday tabs; the chosen day shows every period in order, with free periods (opens on today, Sunday opens Monday); add or remove |
 | Salary | Payslips with print / save as PDF; monthly salary; generate payslips |
-| Notices | Notices and this year's holidays |
+| Notices | Notices for all staff and this year's holidays; owner and HR send a notice to everyone or one person |
+| Notifications | Everything sent to all staff or to you, including leave decisions; bell in the top bar shows the unread count |
+| Profile | My details, change password (new one typed twice), Light / Dark / Auto theme |
 | Staff | Staff list and accounts (hidden from teachers) |
-| Settings | School name, start and end time, late grace minutes, weekly off (owner only) |
-| Password | Change own password |
+| Settings | School settings, leave policy, holidays, theme (owner only) |
 
 ## Rules
 
@@ -86,7 +90,8 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 - The end time (14:00) is saved in Settings but not used in any calculation.
 
 ### Leaves
-- Per year: Casual 10, Sick 8, Annual 14 (paid), Unpaid 30 (not paid).
+- Starting policy per year: Casual 10, Sick 8, Annual 14 (paid), Unpaid 30 (not paid). The owner can change these, add types, and set "most days in one request" and "apply days early" (0 = no limit) in Settings. A type with requests cannot be deleted.
+- Approving or rejecting a request notifies that person.
 - Only working days are counted.
 - One request cannot cross into a new year, or overlap a pending or approved request.
 - Pending requests are held against the balance.
@@ -104,6 +109,7 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 - Generating a month again replaces its payslips.
 
 ### Accounts and security
+- The owner (or HR, for teachers) can type a password when adding or resetting an account, or leave it empty to generate one. A forgotten password is handled this way: the teacher asks the owner.
 - A new or reset account gets a temporary password, shown once. It must be changed before anything else works.
 - Passwords need 8 or more characters and are stored hashed.
 - 5 wrong passwords lock that email, from that address, for 10 minutes.
@@ -132,6 +138,10 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 | `test/api.test.js` | Tests (`npm test`) |
 
 How to run it, and what to do before real use, is in [README.md](README.md).
+
+## Reference
+
+The owner shared https://getworkdone.duckdns.org:8444/admin/settings as an example of settings an organization may need. It needs a sign-in and has **not been reviewed yet**.
 
 ## Not built yet
 
@@ -165,6 +175,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Profile page, password typed twice, themes, red sign out, notifications, admin-set passwords, leave policy and holiday settings |
 | 2026-12-30 | Windows computer | Graphs got scales and gridlines and cover six months; demo figures vary |
 | 2026-12-30 | Windows computer | Renamed Home to Dashboard and added graphs |
 | 2026-12-30 | Windows computer | Added loading skeletons and spinners |

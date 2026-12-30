@@ -102,6 +102,34 @@ test('timetable refuses clashes', async (t) => {
   assert.equal((await call(hr, '/timetable', { ...period, user_id: 5 })).status, 400);
 });
 
+test('notifications reach only the right people; admin sets a new password', async (t) => {
+  const { call, login } = await setup(t);
+  const [admin, four, five] = [await login('u1@s.test'), await login('u4@s.test'), await login('u5@s.test')];
+  await call(admin, '/notices', { title: 'All', body: 'For everyone' });
+  await call(admin, '/notices', { title: 'One', body: 'Only you', user_id: 4 });
+  assert.equal((await call(four, '/notifications')).data.length, 2);
+  assert.equal((await call(five, '/notifications')).data.length, 1);
+  assert.equal((await call(four, '/notices')).data.notices.length, 1);
+  await call(four, '/notifications/read', {});
+  assert.equal((await call(four, '/me')).data.unread, 0);
+  assert.equal((await call(four, '/users/5/reset-password', {})).status, 403);
+  assert.equal((await call(admin, '/users/4/reset-password', { password: 'Given1234' })).status, 200);
+  const again = await login('u4@s.test', 'Given1234');
+  assert.equal((await call(again, '/leaves')).status, 403);
+  const wrong = { current: 'Given1234', next: 'MyOwnPass9', confirm: 'MyOwnPass8' };
+  assert.equal((await call(again, '/password', wrong)).status, 400);
+});
+
+test('only the admin changes leave policy, and its limits apply', async (t) => {
+  const { call, login } = await setup(t);
+  const [admin, teacher] = [await login('u1@s.test'), await login('u4@s.test')];
+  const casual = { id: 1, name: 'Casual', days_per_year: 10, paid: true, max_per_request: 1 };
+  assert.equal((await call(teacher, '/leave-types', casual)).status, 403);
+  assert.equal((await call(admin, '/leave-types', casual)).status, 200);
+  const two = { type_id: 1, from_date: '2026-01-05', to_date: '2026-01-06' };
+  assert.equal((await call(teacher, '/leaves', two)).status, 400);
+});
+
 test('dates that do not exist are rejected', () => {
   assert.equal(parseStamp('31/02/2026 08:00'), null);
 });

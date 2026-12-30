@@ -83,6 +83,11 @@ CREATE TABLE IF NOT EXISTS notices (
   body TEXT NOT NULL,
   date TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS notice_reads (
+  user_id INTEGER NOT NULL REFERENCES users(id),
+  notice_id INTEGER NOT NULL,
+  PRIMARY KEY (user_id, notice_id)
+);
 CREATE TABLE IF NOT EXISTS holidays (
   date TEXT PRIMARY KEY,
   name TEXT NOT NULL
@@ -105,6 +110,15 @@ function openDb(file = process.env.DB_FILE || path.join(__dirname, '..', 'data',
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  // Columns added after the first version, so older databases get them too.
+  const addColumn = (table, column, definition) => {
+    if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+  addColumn('notices', 'user_id', 'INTEGER REFERENCES users(id)'); // empty = for everyone
+  addColumn('leave_types', 'max_per_request', 'INTEGER NOT NULL DEFAULT 0'); // 0 = no limit
+  addColumn('leave_types', 'notice_days', 'INTEGER NOT NULL DEFAULT 0'); // apply this many days early
   const setting = db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
   for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) setting.run(k, v);
   if (!db.prepare('SELECT 1 FROM leave_types').get()) {
