@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS settings (
 `;
 
 const DEFAULT_SETTINGS = {
-  school_name: 'Our School',
+  school_name: 'National Public High School',
   start_time: '08:00',
   end_time: '14:00',
   grace_minutes: '10',

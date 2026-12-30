@@ -45,6 +45,32 @@ async function act(fn, done) {
 }
 
 const card = (title, ...body) => h('div', { class: 'card' }, h('h2', {}, title), ...body);
+// Simple line icons for the menu and shortcut buttons.
+const ICONS = {
+  Home: 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6',
+  Attendance: 'M5 4h14v17H5zM9 2v4M15 2v4M8.5 13.5l2.5 2.5 4.5-5',
+  Leaves: 'M5 19C5 9 12 4 20 4c0 9-5 15-13 14M5 21c2-6 6-9 10-11',
+  Timetable: 'M12 3a9 9 0 100 18 9 9 0 000-18M12 7v5l4 2',
+  Salary: 'M3 6h18v12H3zM12 9a3 3 0 100 6 3 3 0 000-6',
+  Notices: 'M6 16V10a6 6 0 0112 0v6l2 2H4zM10 21h4',
+  Staff: 'M9 4a4 4 0 100 8 4 4 0 000-8M2 21c0-4 3-6 7-6s7 2 7 6M17 5a3.5 3.5 0 010 7M18 15c3 .5 4 3 4 6',
+  Settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 100 4 2 2 0 000-4M10 15a2 2 0 100 4 2 2 0 000-4',
+  Password: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4',
+};
+function icon(name) {
+  const make = (el) => document.createElementNS('http://www.w3.org/2000/svg', el);
+  const svg = make('svg');
+  const path = make('path');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+const goTo = (name) => { tab = name; selected = null; render(); };
+const roleName = (role) => ({ admin: 'Owner', hr: 'HR', accounts: 'Accounts', teacher: 'Teacher' })[role];
+
 const tag = (value) => (value ? h('span', { class: `tag ${value}` }, value) : '');
 const table = (heads, rows, empty = 'Nothing here yet.') =>
   rows.length
@@ -88,7 +114,15 @@ const pages = {
     ]);
     const todayRow = att.days.find((d) => d.date === now()) || {};
     const classes = lessons.filter((l) => l.day === new Date().getDay());
+    const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     return [
+      h('section', { class: 'hero' },
+        h('p', {}, today),
+        h('h2', {}, `Assalam-o-Alaikum, ${me.name}`),
+        h('p', {}, 'Knowledge is Power · We Build Minds')),
+      h('div', { class: 'shortcuts' },
+        [['Attendance', 'My attendance'], ['Leaves', 'Apply for leave'], ['Timetable', 'My timetable'], ['Salary', 'My payslips']]
+          .map(([page, label]) => h('button', { type: 'button', onclick: () => goTo(page) }, icon(page), label))),
       h('div', { class: 'stats' },
         stat('Came today', todayRow.in || '—'), stat('Present this month', att.summary.present),
         stat('Late this month', att.summary.late), stat('Absent this month', att.summary.absent),
@@ -256,10 +290,20 @@ const loginHelp = () =>
       h('p', {}, h('b', {}, name), h('br'), `Email: ${email}`, h('br'), 'Password: Demo@1234')));
 
 function loginPage() {
-  return h('main', { class: 'login' }, message(), card('Staff Portal sign in', form('Sign in', [
-    field('Email', 'email', { type: 'email', autocomplete: 'username' }),
-    field('Password', 'password', { type: 'password', autocomplete: 'current-password' }),
-  ], (v) => act(async () => { await api('/login', v); tab = 'Home'; })), loginHelp()));
+  return h('main', { class: 'login' },
+    h('section', { class: 'login-photo' },
+      h('img', { src: '/img/school.jpg', alt: 'National Public High School building' }),
+      h('div', {}, h('h2', {}, 'National Public High School'), h('p', {}, 'Knowledge is Power · We Build Minds'))),
+    h('section', { class: 'login-panel' },
+      h('img', { class: 'login-logo', src: '/img/logo.jpg', alt: 'National Public High School logo' }),
+      h('h1', {}, 'Teacher Portal'),
+      h('p', {}, 'Sign in to continue'),
+      message(),
+      form('Sign in', [
+        field('Email', 'email', { type: 'email', autocomplete: 'username' }),
+        field('Password', 'password', { type: 'password', autocomplete: 'current-password' }),
+      ], (v) => act(async () => { await api('/login', v); tab = 'Home'; })),
+      loginHelp()));
 }
 const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
 
@@ -287,13 +331,19 @@ async function render() {
   }
   if (mine !== drawing) return;
   root.replaceChildren(
-    h('header', {}, h('h1', {}, settings.school_name), h('div', {}, `${me.name} · ${me.role} `,
-      button('Sign out', () => act(async () => { await api('/logout', {}); me = null; })))),
-    h('nav', {}, (me.must_change_password ? ['Password'] : tabs).map((t) =>
-      h('button', { class: t === tab ? 'on' : '', onclick: () => { tab = t; selected = null; render(); } }, t))),
-    h('main', {}, message(),
-      me.must_change_password ? h('div', { class: 'message' }, 'Please choose your own password to continue.') : null,
-      content.filter(Boolean)),
+    h('header', {},
+      h('div', { class: 'brand' }, h('img', { src: '/img/logo.jpg', alt: '' }),
+        h('div', {}, h('h1', {}, settings.school_name), h('span', {}, 'Teacher Portal'))),
+      h('div', { class: 'user' }, h('div', {}, h('b', {}, me.name), h('span', {}, roleName(me.role))),
+        button('Sign out', () => act(async () => { await api('/logout', {}); me = null; })))),
+    h('div', { class: 'shell' },
+      h('nav', {}, (me.must_change_password ? ['Password'] : tabs).map((t) =>
+        h('button', { type: 'button', class: t === tab ? 'on' : '', 'aria-current': t === tab && 'page', onclick: () => goTo(t) }, icon(t), t))),
+      h('main', {},
+        tab !== 'Home' && h('h2', { class: 'page-title' }, tab),
+        message(),
+        me.must_change_password ? h('div', { class: 'message' }, 'Please choose your own password to continue.') : null,
+        content.filter(Boolean))),
   );
   flash = null;
 }

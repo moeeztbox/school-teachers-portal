@@ -3,12 +3,26 @@
 The one place that says what this platform is, which rules it follows and what has been done.
 **Update it with every change**, so that any person or Claude session can carry on from here.
 
-Last updated: 2026-12-23
+Last updated: 2026-12-30
 
 ## What it is
 
 A website for the **staff of one school**: attendance, leaves, timetable, salary and notices.
 It is a new system. It is not for students or parents.
+
+The school is **National Public High School** and the portal is called **Teacher Portal**.
+
+## Design
+
+Keep new screens in this style.
+
+- Images: `public/img/logo.jpg` (school logo) and `public/img/school.jpg` (school building), both supplied by the owner.
+- Colours come from the logo: navy `#2e3192`, blue `#0b87c9`, yellow `#ffe500`, white. They are set at the top of `public/styles.css`.
+- Mottos from the building: "Knowledge is Power" and "We Build Minds".
+- Sign-in: building photo beside the logo and form (photo on top on phones).
+- Inside: white top bar with logo and yellow line; navy menu with icons on the left (a scrolling row on phones).
+- Home: greeting banner, four large shortcut buttons, then numbers, today's classes and notices.
+- The owner wants it easy to use and good looking, on computers and phones.
 
 ## Who uses it
 
@@ -144,6 +158,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | New design with the school logo, building photo and logo colours; school name set to National Public High School |
 | 2026-12-23 | Windows computer | Deployed to https://school-teachers-portal.vercel.app |
 | 2026-12-23 | Windows computer | Set up for Vercel (demo data); agreed the two-session workflow |
 | 2026-12-23 | Windows computer | Added a temporary **i** icon on the sign-in screen that shows the demo sign-in details |
