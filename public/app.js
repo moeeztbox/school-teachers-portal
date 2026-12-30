@@ -32,8 +32,22 @@ async function handle(res) {
   return data;
 }
 
+// Covers the screen while something is happening, which also stops double clicks.
+const spinner = (label) => h('div', { class: 'overlay', role: 'status' },
+  h('div', {}, h('span', { class: 'spinner' }), label));
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// Grey placeholder shapes shown while a page is being fetched.
+const skeleton = () => h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Loading' },
+  h('div', { class: 'stats' }, [1, 2, 3, 4].map(() => h('div', { class: 'bone tile' }))),
+  h('div', { class: 'card' }, h('div', { class: 'bone title' }), [1, 2, 3, 4, 5].map(() => h('div', { class: 'bone line' }))));
+
 // Run an action, show its result, then redraw the page.
-async function act(fn, done) {
+// "least" keeps the spinner up long enough to be seen.
+async function act(fn, done, label = 'Please wait…', least = 0) {
+  const busy = spinner(label);
+  document.body.append(busy);
+  const shown = pause(least);
   try {
     const result = await fn();
     const message = typeof done === 'function' ? done(result) : done;
@@ -41,7 +55,12 @@ async function act(fn, done) {
   } catch (e) {
     flash = { text: e.message, error: true };
   }
-  render();
+  await shown;
+  try {
+    await render();
+  } finally {
+    busy.remove();
+  }
 }
 
 const card = (title, ...body) => h('div', { class: 'card' }, h('h2', {}, title), ...body);
@@ -314,24 +333,49 @@ function loginPage() {
       form('Sign in', [
         field('Email', 'email', { type: 'email', autocomplete: 'username' }),
         field('Password', 'password', { type: 'password', autocomplete: 'current-password' }),
-      ], (v) => act(async () => { await api('/login', v); tab = 'Home'; })),
+      ], (v) => act(async () => { await api('/login', v); tab = 'Home'; }, undefined, 'Signing in…', 500)),
       loginHelp()));
 }
 const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
 
+const tabsFor = () => ['Home', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
+  is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Password'].filter(Boolean);
+
+// The top bar and menu around a page.
+const frame = (...content) => [
+  h('header', {},
+    h('div', { class: 'brand' }, h('img', { src: '/img/logo.jpg', alt: '' }),
+      h('div', {}, h('h1', {}, settings.school_name), h('span', {}, 'Teacher Portal'))),
+    h('div', { class: 'user' }, h('div', {}, h('b', {}, me.name), h('span', {}, roleName(me.role))),
+      button('Sign out', () => act(async () => { await api('/logout', {}); me = null; }, undefined, 'Signing out…', 600)))),
+  h('div', { class: 'shell' },
+    h('nav', {}, (me.must_change_password ? ['Password'] : tabsFor()).map((t) =>
+      h('button', { type: 'button', class: t === tab ? 'on' : '', 'aria-current': t === tab && 'page', onclick: () => goTo(t) }, icon(t), t))),
+    h('main', {},
+      (tab !== 'Home' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
+        h('button', { type: 'button', class: 'back', title: 'Back', 'aria-label': 'Back to the previous screen', onclick: goBack }, icon('Back')),
+        tab !== 'Home' && h('h2', { class: 'page-title' }, tab)),
+      content.flat())),
+];
+
 let drawing = 0;
+let drawn = null; // what is on screen, so a skeleton shows only when it changes
 async function render() {
   const mine = ++drawing;
+  const wanted = () => `${tab}|${selected}|${month}`;
+  if (me && wanted() !== drawn) {
+    drawn = null;
+    root.replaceChildren(...frame(skeleton()));
+  }
   try {
     ({ user: me, settings } = await api('/me'));
   } catch {
     me = null;
   }
   if (mine !== drawing) return;
-  if (!me) { selected = null; visited.length = 0; root.replaceChildren(loginPage()); flash = null; return; }
+  if (!me) { selected = null; drawn = null; visited.length = 0; root.replaceChildren(loginPage()); flash = null; return; }
 
-  const tabs = ['Home', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
-    is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Password'].filter(Boolean);
+  const tabs = tabsFor();
   if (me.must_change_password) tab = 'Password';
   else if (!tabs.includes(tab)) tab = 'Home';
 
@@ -342,23 +386,11 @@ async function render() {
     content = [h('div', { class: 'message error' }, e.message)];
   }
   if (mine !== drawing) return;
-  root.replaceChildren(
-    h('header', {},
-      h('div', { class: 'brand' }, h('img', { src: '/img/logo.jpg', alt: '' }),
-        h('div', {}, h('h1', {}, settings.school_name), h('span', {}, 'Teacher Portal'))),
-      h('div', { class: 'user' }, h('div', {}, h('b', {}, me.name), h('span', {}, roleName(me.role))),
-        button('Sign out', () => act(async () => { await api('/logout', {}); me = null; })))),
-    h('div', { class: 'shell' },
-      h('nav', {}, (me.must_change_password ? ['Password'] : tabs).map((t) =>
-        h('button', { type: 'button', class: t === tab ? 'on' : '', 'aria-current': t === tab && 'page', onclick: () => goTo(t) }, icon(t), t))),
-      h('main', {},
-        (tab !== 'Home' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
-          h('button', { type: 'button', class: 'back', title: 'Back', 'aria-label': 'Back to the previous screen', onclick: goBack }, icon('Back')),
-          tab !== 'Home' && h('h2', { class: 'page-title' }, tab)),
-        message(),
-        me.must_change_password ? h('div', { class: 'message' }, 'Please choose your own password to continue.') : null,
-        content.filter(Boolean))),
-  );
+  drawn = wanted();
+  root.replaceChildren(...frame(
+    message(),
+    me.must_change_password ? h('div', { class: 'message' }, 'Please choose your own password to continue.') : null,
+    content.filter(Boolean)));
   flash = null;
 }
 render();

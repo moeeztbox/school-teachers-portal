@@ -45,6 +45,18 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { background: var(--sky); color: var(--navy); font-size: 13px; white-space: nowrap; }
 
+/* Loading */
+.overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgb(244 248 252 / .75); }
+.overlay > div { display: flex; align-items: center; gap: 12px; background: #fff; color: var(--navy); font-weight: 600; padding: 18px 26px; border-radius: 14px; box-shadow: 0 10px 30px rgb(46 49 146 / .2); }
+.spinner { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--sky); border-top-color: var(--navy); animation: spin .8s linear infinite; }
+.bone { border-radius: 8px; background: linear-gradient(90deg, #e3ecf5 25%, #f2f7fc 45%, #e3ecf5 65%) 0 0 / 300% 100%; animation: shine 1.3s linear infinite; }
+.bone.tile { height: 92px; border-radius: 12px; }
+.bone.title { height: 20px; width: 180px; max-width: 60%; margin-bottom: 18px; }
+.bone.line { height: 34px; margin-top: 10px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+@media (prefers-reduced-motion: reduce) { .bone { animation: none; } .spinner { animation-duration: 2s; } }
+
 /* Timetable day tabs */
 .days { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
 .days button { background: #fff; color: var(--navy); border-color: var(--line); padding: 11px 4px; font-weight: 600; font-size: 14px; }

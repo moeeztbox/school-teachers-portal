@@ -24,6 +24,7 @@ Keep new screens in this style.
 - Home: greeting banner, four large shortcut buttons, then numbers, today's classes and notices.
 - Pages use the full width, starting at the left next to the menu. Do not centre the content in a narrow column.
 - A back arrow at the top left returns to the previous screen.
+- Loading: a grey skeleton while a page is fetched, and a spinner over the screen for sign in, sign out and saving. New actions should go through `act()` in `public/app.js` to get the spinner.
 - The owner wants it easy to use and good looking, on computers and phones.
 
 ## Who uses it
@@ -164,6 +165,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Added loading skeletons and spinners |
 | 2026-12-30 | Windows computer | Added fuller demo data and Monday to Saturday timetable tabs |
 | 2026-12-30 | Windows computer | Pages now use the full width; added a back arrow |
 | 2026-12-30 | Windows computer | New design with the school logo, building photo and logo colours; school name set to National Public High School |
