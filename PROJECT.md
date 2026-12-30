@@ -17,13 +17,13 @@ The school is **National Public High School** and the portal is called **Teacher
 Keep new screens in this style.
 
 - Themes: Light (default), Dark, and Auto (dark 18:00 to 06:00 Karachi time). The choice is saved on the device. Use the colour variables in `public/styles.css` so new screens work in both.
-- Sign out is red. The top bar has the notification bell and a profile button.
+- Sign out is red and lives on the Profile page only.
 
 - Images: `public/img/logo.jpg` (school logo) and `public/img/school.jpg` (school building), both supplied by the owner.
 - Colours come from the logo: navy `#2e3192`, blue `#0b87c9`, yellow `#ffe500`, white. They are set at the top of `public/styles.css`.
 - Mottos from the building: "Knowledge is Power" and "We Build Minds".
 - Sign-in: building photo beside the logo and form (photo on top on phones).
-- Inside: white top bar with logo and yellow line; navy menu with icons on the left (a scrolling row on phones).
+- Inside: one navy left navbar with the logo and school name on top (yellow line under it), the menu, then Notifications (with unread count) and the profile button at the bottom. No top bar. On phones it becomes a block on top with a scrolling menu.
 - Dashboard: greeting banner, four large shortcut buttons, numbers, then a two-column grid of graphs, classes and notices (one column on phones). Graphs must look realistic: a scale with gridlines, and demo figures that vary like real records. Graphs are plain SVG in `public/app.js`, no chart library. Attendance colours: green on time, amber late, red absent, blue leave, always with a written label.
 - Pages use the full width, starting at the left next to the menu. Do not centre the content in a narrow column.
 - A back arrow at the top left returns to the previous screen.
@@ -71,7 +71,7 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 | Timetable | Monday to Saturday tabs; the chosen day shows every period in order, with free periods (opens on today, Sunday opens Monday); add or remove |
 | Salary | Payslips with print / save as PDF; monthly salary; generate payslips |
 | Notices | Notices for all staff and this year's holidays; owner and HR send a notice to everyone or one person |
-| Notifications | Everything sent to all staff or to you, including leave decisions; bell in the top bar shows the unread count |
+| Notifications | Everything sent to all staff or to you, including leave decisions; the navbar shows the unread count |
 | Profile | My details, change password (new one typed twice), Light / Dark / Auto theme |
 | Staff | Staff list and accounts (hidden from teachers) |
 | Settings | School settings, leave policy, holidays, theme (owner only) |
@@ -175,6 +175,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Logo, notifications and profile moved into the left navbar; Sign out moved into Profile |
 | 2026-12-30 | Windows computer | Profile page, password typed twice, themes, red sign out, notifications, admin-set passwords, leave policy and holiday settings |
 | 2026-12-30 | Windows computer | Graphs got scales and gridlines and cover six months; demo figures vary |
 | 2026-12-30 | Windows computer | Renamed Home to Dashboard and added graphs |

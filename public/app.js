@@ -464,7 +464,7 @@ const pages = {
   },
 
   async Profile() {
-    if (me.must_change_password) return [passwordCard()];
+    if (me.must_change_password) return [passwordCard(), card('Account', signOut())];
     return [
       card('My details', h('dl', { class: 'details' }, [
         ['Name', me.name], ['Email', me.email], ['Role', roleName(me.role)], ['Designation', me.designation],
@@ -472,6 +472,7 @@ const pages = {
       ].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v || '—'))))),
       passwordCard(),
       themeCard(),
+      card('Account', signOut()),
     ];
   },
 };
@@ -505,26 +506,29 @@ const message = () => flash && h('div', { class: `message ${flash.error ? 'error
 const tabsFor = () => ['Dashboard', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
   is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Notifications', 'Profile'].filter(Boolean);
 
-// The top bar and menu around a page.
-const frame = (...content) => [
-  h('header', {},
-    h('div', { class: 'brand' }, h('img', { src: '/img/logo.jpg', alt: '' }),
-      h('div', {}, h('h1', {}, settings.school_name), h('span', {}, 'Teacher Portal'))),
-    h('div', { class: 'user' },
-      !me.must_change_password && h('button', { type: 'button', class: 'round', title: 'Notifications', 'aria-label': `Notifications, ${unread} new`, onclick: () => goTo('Notifications') },
-        icon('Notifications'), unread > 0 && h('span', { class: 'badge' }, String(unread))),
-      h('button', { type: 'button', class: 'profile', title: 'My profile', onclick: () => goTo('Profile') },
-        h('span', { class: 'avatar' }, icon('Profile')), h('span', {}, h('b', {}, me.name), h('small', {}, roleName(me.role)))),
-      h('button', { type: 'button', class: 'signout', onclick: () => act(async () => { await api('/logout', {}); me = null; }, undefined, 'Signing out…', 600) }, 'Sign out'))),
-  h('div', { class: 'shell' },
-    h('nav', {}, (me.must_change_password ? ['Profile'] : tabsFor()).map((t) =>
-      h('button', { type: 'button', class: t === tab ? 'on' : '', 'aria-current': t === tab && 'page', onclick: () => goTo(t) }, icon(t), t))),
+const signOut = () => h('button', { type: 'button', class: 'signout', onclick: () => act(async () => { await api('/logout', {}); me = null; }, undefined, 'Signing out…', 600) }, 'Sign out');
+
+// The left navbar around a page: school on top, menu in the middle, notifications and profile below.
+const frame = (...content) => {
+  const item = (name, ...inside) => h('button', { type: 'button', class: name === tab ? 'on' : '', 'aria-current': name === tab && 'page', title: name, onclick: () => goTo(name) }, ...inside);
+  return [h('div', { class: 'shell' },
+    h('nav', {},
+      h('div', { class: 'brand' }, h('img', { src: '/img/logo.jpg', alt: '' }),
+        h('div', {}, h('h1', {}, settings.school_name), h('span', {}, 'Teacher Portal'))),
+      h('div', { class: 'menu' }, !me.must_change_password && tabsFor()
+        .filter((t) => t !== 'Notifications' && t !== 'Profile')
+        .map((t) => item(t, icon(t), t))),
+      h('div', { class: 'account' },
+        !me.must_change_password && item('Notifications', icon('Notifications'), h('span', { class: 'label' }, 'Notifications'),
+          unread > 0 && h('span', { class: 'badge', 'aria-label': `${unread} new` }, String(unread))),
+        item('Profile', h('span', { class: 'avatar' }, icon('Profile')),
+          h('span', { class: 'label' }, h('b', {}, me.name), h('small', {}, roleName(me.role)))))),
     h('main', {},
       (tab !== 'Dashboard' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
         h('button', { type: 'button', class: 'back', title: 'Back', 'aria-label': 'Back to the previous screen', onclick: goBack }, icon('Back')),
         tab !== 'Dashboard' && h('h2', { class: 'page-title' }, tab)),
-      content.flat())),
-];
+      content.flat()))];
+};
 
 let drawing = 0;
 let drawn = null; // what is on screen, so a skeleton shows only when it changes
