@@ -2,7 +2,7 @@ const root = document.getElementById('root');
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 let me = null;
 let settings = {};
-let tab = 'Home';
+let tab = 'Dashboard';
 let flash = null;
 
 // Build elements without innerHTML, so typed text can never run as code.
@@ -66,7 +66,7 @@ async function act(fn, done, label = 'Please wait…', least = 0) {
 const card = (title, ...body) => h('div', { class: 'card' }, h('h2', {}, title), ...body);
 // Simple line icons for the menu and shortcut buttons.
 const ICONS = {
-  Home: 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6',
+  Dashboard: 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6',
   Attendance: 'M5 4h14v17H5zM9 2v4M15 2v4M8.5 13.5l2.5 2.5 4.5-5',
   Leaves: 'M5 19C5 9 12 4 20 4c0 9-5 15-13 14M5 21c2-6 6-9 10-11',
   Timetable: 'M12 3a9 9 0 100 18 9 9 0 000-18M12 7v5l4 2',
@@ -91,8 +91,76 @@ function icon(name) {
 const visited = []; // screens to return to with the back arrow
 const show = (name) => { tab = name; selected = null; render(); };
 const goTo = (name) => { if (name !== tab) visited.push(tab); show(name); };
-const goBack = () => show(visited.pop() || 'Home');
+const goBack = () => show(visited.pop() || 'Dashboard');
 const roleName = (role) => ({ admin: 'Owner', hr: 'HR', accounts: 'Accounts', teacher: 'Teacher' })[role];
+
+// ---------- dashboard graphs (plain SVG; hovering a shape shows its value) ----------
+function s(name, attrs = {}, ...children) {
+  const el = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  el.append(...children.flat().filter((c) => c != null && c !== false));
+  return el;
+}
+const tip = (text) => s('title', {}, text);
+const KINDS = [['ontime', 'On time'], ['late', 'Late'], ['absent', 'Absent'], ['leave', 'On leave']];
+const counts = (sum) => ({ ontime: sum.present - sum.late, late: sum.late, absent: sum.absent, leave: sum.leave });
+const monthName = (m, style = 'short') => new Date(`${m}-01T00:00`).toLocaleDateString('en-GB', { month: style });
+const lastMonths = (n) => Array.from({ length: n }, (_, i) => {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth() - (n - 1 - i), 1).toLocaleDateString('en-CA').slice(0, 7);
+});
+const legend = (items) => h('ul', { class: 'legend' }, items.map(([key, text]) => h('li', {}, h('i', { class: `dot ${key}` }), text)));
+
+// Ring showing how this month's days split up.
+function donut(sum) {
+  const c = counts(sum);
+  const total = KINDS.reduce((n, [k]) => n + c[k], 0);
+  const R = 70;
+  const round = 2 * Math.PI * R;
+  let start = 0;
+  const arcs = KINDS.filter(([k]) => c[k]).map(([k, name]) => {
+    const size = (c[k] / total) * round;
+    const arc = s('circle', { class: `ring ${k}`, cx: 90, cy: 90, r: R, 'stroke-dasharray': `${Math.max(size - 2, 1)} ${round}`, 'stroke-dashoffset': -start }, tip(`${name}: ${c[k]} day(s)`));
+    start += size;
+    return arc;
+  });
+  const rate = total ? `${Math.round((sum.present / total) * 100)}%` : '—';
+  return h('div', { class: 'donut' },
+    s('svg', { viewBox: '0 0 180 180', role: 'img', 'aria-label': `Present ${rate}` },
+      s('circle', { class: 'ring track', cx: 90, cy: 90, r: R }),
+      s('g', { transform: 'rotate(-90 90 90)' }, arcs),
+      s('text', { class: 'big', x: 90, y: 92 }, rate),
+      s('text', { class: 'axis', x: 90, y: 114 }, total ? 'present' : 'no days yet')),
+    legend(KINDS.map(([k, name]) => [k, `${name}: ${c[k]}`])));
+}
+
+// Upright bars. Each bar is a stack of [style, value, name] parts.
+function columns(bars, format = String) {
+  const max = Math.max(1, ...bars.map((b) => b.parts.reduce((n, p) => n + p[1], 0)));
+  const step = 400 / bars.length;
+  const width = Math.min(56, step * 0.6);
+  return s('svg', { viewBox: '0 0 400 210', class: 'columns', role: 'img', 'aria-label': bars.map((b) => `${b.label} ${format(b.total)}`).join(', ') },
+    s('line', { class: 'baseline', x1: 0, x2: 400, y1: 180, y2: 180 }),
+    bars.map((b, i) => {
+      const x = step * i + (step - width) / 2;
+      let y = 180;
+      const stack = b.parts.filter((p) => p[1]).map(([style, value, name]) => {
+        const height = (value / max) * 150;
+        y -= height;
+        return s('rect', { class: style, x, y, width, height: Math.max(height - 2, 1), rx: 3 }, tip(`${b.label} · ${name}: ${format(value)}`));
+      });
+      return s('g', {}, stack,
+        s('text', { class: 'value', x: x + width / 2, y: y - 7 }, format(b.total)),
+        s('text', { class: 'axis', x: x + width / 2, y: 200 }, b.label));
+    }));
+}
+
+// Flat bars showing how much of each leave type is used.
+const meters = (balances) => h('div', { class: 'meters' }, balances.map((b) => h('div', {},
+  h('p', {}, h('b', {}, b.name), h('span', {}, `${b.used} used · ${b.left} left of ${b.total}`)),
+  s('svg', { viewBox: '0 0 100 6', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
+    s('rect', { class: 'track', width: 100, height: 6, rx: 3 }),
+    b.used > 0 && s('rect', { class: 'fill', width: Math.min(100, (b.used / b.total) * 100), height: 6, rx: 3 })))));
 
 const tag = (value) => (value ? h('span', { class: `tag ${value}` }, value) : '');
 const table = (heads, rows, empty = 'Nothing here yet.') =>
@@ -132,12 +200,20 @@ const monthPicker = () =>
   h('label', {}, 'Month', h('input', { type: 'month', value: month, onchange: (e) => { month = e.target.value || month; render(); } }));
 
 const pages = {
-  async Home() {
-    const [att, leave, news, lessons] = await Promise.all([
-      api(`/attendance?month=${now().slice(0, 7)}`), api('/leaves'), api('/notices'), api('/timetable'),
+  async Dashboard() {
+    const months = lastMonths(4);
+    const [history, leave, news, lessons, pay] = await Promise.all([
+      Promise.all(months.map((m) => api(`/attendance?month=${m}`))),
+      api('/leaves'), api('/notices'), api('/timetable'), api('/payslips'),
     ]);
+    const att = history.at(-1);
     const todayRow = att.days.find((d) => d.date === now()) || {};
     const classes = lessons.filter((l) => l.day === new Date().getDay());
+    const trend = months.map((m, i) => {
+      const c = counts(history[i].summary);
+      return { label: monthName(m), total: KINDS.reduce((n, [k]) => n + c[k], 0), parts: KINDS.map(([k, name]) => [k, c[k], name]) };
+    });
+    const salaries = pay.payslips.slice(0, 6).reverse().map((p) => ({ label: monthName(p.month), total: p.net, parts: [['fill', p.net, 'Net pay']] }));
     const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     return [
       h('section', { class: 'hero' },
@@ -151,9 +227,14 @@ const pages = {
         stat('Came today', todayRow.in || '—'), stat('Present this month', att.summary.present),
         stat('Late this month', att.summary.late), stat('Absent this month', att.summary.absent),
         stat('Paid leaves left', leave.balances.filter((b) => b.paid).reduce((n, b) => n + b.left, 0))),
-      card("Today's classes", table(['Period', 'Subject', 'Class', 'Room'],
-        classes.map((l) => [l.period, l.subject, l.class_name, l.room]), 'No classes today.')),
-      card('Notices', table(['Date', 'Title', 'Message'], news.notices.slice(0, 5).map((n) => [n.date, n.title, n.body]))),
+      h('div', { class: 'grid' },
+        card(`Attendance in ${monthName(months.at(-1), 'long')}`, donut(att.summary)),
+        card('Last 4 months (days)', columns(trend), legend(KINDS)),
+        card('Leave this year', meters(leave.balances)),
+        card('Net pay', salaries.length ? columns(salaries, money) : h('p', {}, 'No payslips yet.')),
+        card("Today's classes", table(['Period', 'Subject', 'Class', 'Room'],
+          classes.map((l) => [l.period, l.subject, l.class_name, l.room]), 'No classes today.')),
+        card('Notices', table(['Date', 'Title', 'Message'], news.notices.slice(0, 5).map((n) => [n.date, n.title, n.body])))),
     ];
   },
 
@@ -308,7 +389,7 @@ const pages = {
     return [card('Change password', form('Change password', [
       field('Current password', 'current', { type: 'password', autocomplete: 'current-password' }),
       field('New password (8 or more)', 'next', { type: 'password', minlength: 8, autocomplete: 'new-password' }),
-    ], (v) => act(async () => { await api('/password', v); tab = 'Home'; }, 'Password changed.')))];
+    ], (v) => act(async () => { await api('/password', v); tab = 'Dashboard'; }, 'Password changed.')))];
   },
 };
 
@@ -333,12 +414,12 @@ function loginPage() {
       form('Sign in', [
         field('Email', 'email', { type: 'email', autocomplete: 'username' }),
         field('Password', 'password', { type: 'password', autocomplete: 'current-password' }),
-      ], (v) => act(async () => { await api('/login', v); tab = 'Home'; }, undefined, 'Signing in…', 500)),
+      ], (v) => act(async () => { await api('/login', v); tab = 'Dashboard'; }, undefined, 'Signing in…', 500)),
       loginHelp()));
 }
 const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
 
-const tabsFor = () => ['Home', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
+const tabsFor = () => ['Dashboard', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
   is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Password'].filter(Boolean);
 
 // The top bar and menu around a page.
@@ -352,9 +433,9 @@ const frame = (...content) => [
     h('nav', {}, (me.must_change_password ? ['Password'] : tabsFor()).map((t) =>
       h('button', { type: 'button', class: t === tab ? 'on' : '', 'aria-current': t === tab && 'page', onclick: () => goTo(t) }, icon(t), t))),
     h('main', {},
-      (tab !== 'Home' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
+      (tab !== 'Dashboard' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
         h('button', { type: 'button', class: 'back', title: 'Back', 'aria-label': 'Back to the previous screen', onclick: goBack }, icon('Back')),
-        tab !== 'Home' && h('h2', { class: 'page-title' }, tab)),
+        tab !== 'Dashboard' && h('h2', { class: 'page-title' }, tab)),
       content.flat())),
 ];
 
@@ -377,7 +458,7 @@ async function render() {
 
   const tabs = tabsFor();
   if (me.must_change_password) tab = 'Password';
-  else if (!tabs.includes(tab)) tab = 'Home';
+  else if (!tabs.includes(tab)) tab = 'Dashboard';
 
   let content;
   try {

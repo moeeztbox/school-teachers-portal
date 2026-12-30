@@ -21,7 +21,7 @@ Keep new screens in this style.
 - Mottos from the building: "Knowledge is Power" and "We Build Minds".
 - Sign-in: building photo beside the logo and form (photo on top on phones).
 - Inside: white top bar with logo and yellow line; navy menu with icons on the left (a scrolling row on phones).
-- Home: greeting banner, four large shortcut buttons, then numbers, today's classes and notices.
+- Dashboard: greeting banner, four large shortcut buttons, numbers, then a two-column grid of graphs, classes and notices (one column on phones). Graphs are plain SVG in `public/app.js`, no chart library. Attendance colours: green on time, amber late, red absent, blue leave, always with a written label.
 - Pages use the full width, starting at the left next to the menu. Do not centre the content in a narrow column.
 - A back arrow at the top left returns to the previous screen.
 - Loading: a grey skeleton while a page is fetched, and a spinner over the screen for sign in, sign out and saving. New actions should go through `act()` in `public/app.js` to get the spinner.
@@ -62,7 +62,7 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 
 | Page | What is on it |
 |---|---|
-| Home | Today's arrival time, this month's present / late / absent, paid leaves left, today's classes, 5 latest notices |
+| Dashboard | Greeting, shortcuts, today's arrival time and this month's numbers, graphs (this month's attendance ring, last 4 months, leave used, net pay), today's classes, 5 latest notices |
 | Attendance | Month view per person; add a time by hand; upload the device's CSV file |
 | Leaves | Balances, apply, cancel a pending request; staff requests to approve or reject |
 | Timetable | Monday to Saturday tabs; the chosen day shows every period in order, with free periods (opens on today, Sunday opens Monday); add or remove |
@@ -165,6 +165,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Renamed Home to Dashboard and added graphs |
 | 2026-12-30 | Windows computer | Added loading skeletons and spinners |
 | 2026-12-30 | Windows computer | Added fuller demo data and Monday to Saturday timetable tabs |
 | 2026-12-30 | Windows computer | Pages now use the full width; added a back arrow |

@@ -45,6 +45,29 @@ table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
 th { background: var(--sky); color: var(--navy); font-size: 13px; white-space: nowrap; }
 
+/* Dashboard graphs */
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; margin-bottom: 16px; }
+.grid > .card { margin: 0; min-width: 0; }
+.ontime { --c: #0ca30c; } .late { --c: #fab219; } .absent { --c: #d03b3b; } .leave, .fill { --c: var(--blue); } .track { --c: #e3ecf5; }
+.donut { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 28px; }
+.donut svg { width: 180px; }
+.ring { fill: none; stroke: var(--c); stroke-width: 24; }
+.columns { display: block; width: 100%; max-width: 520px; margin: 0 auto; }
+.columns rect, .meters rect { fill: var(--c); }
+.baseline { stroke: var(--line); }
+svg text { text-anchor: middle; fill: var(--muted); }
+svg text.axis { font-size: 13px; }
+svg text.value { font-size: 13px; font-weight: 600; fill: var(--text); }
+svg text.big { font-size: 34px; font-weight: 700; fill: var(--navy); }
+.legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 16px; list-style: none; padding: 0; margin: 12px 0 0; font-size: 14px; }
+.donut .legend { flex-direction: column; margin: 0; }
+.legend li { display: flex; align-items: center; gap: 7px; }
+.dot { width: 11px; height: 11px; border-radius: 3px; background: var(--c); }
+.meters { display: grid; gap: 14px; }
+.meters p { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px; margin: 0 0 5px; font-size: 14px; }
+.meters span { color: var(--muted); }
+.meters svg { display: block; width: 100%; height: 10px; }
+
 /* Loading */
 .overlay { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; background: rgb(244 248 252 / .75); }
 .overlay > div { display: flex; align-items: center; gap: 12px; background: #fff; color: var(--navy); font-weight: 600; padding: 18px 26px; border-radius: 14px; box-shadow: 0 10px 30px rgb(46 49 146 / .2); }
