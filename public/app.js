@@ -5,6 +5,9 @@ let settings = {};
 let tab = 'Dashboard';
 let flash = null;
 let unread = 0;
+let admins = [];
+let profileOpen = false;
+let passwordOpen = false;
 
 // Light, dark, or auto. Auto is dark from 6 pm to 6 am in Karachi.
 const savedTheme = () => { try { return localStorage.getItem('theme') || 'light'; } catch { return 'light'; } };
@@ -85,6 +88,11 @@ const ICONS = {
   Notices: 'M4 10v4h3l9 5V5l-9 5zM19 9a4 4 0 010 6',
   Staff: 'M9 4a4 4 0 100 8 4 4 0 000-8M2 21c0-4 3-6 7-6s7 2 7 6M17 5a3.5 3.5 0 010 7M18 15c3 .5 4 3 4 6',
   Settings: 'M4 7h10M18 7h2M4 17h4M12 17h8M16 5a2 2 0 100 4 2 2 0 000-4M10 15a2 2 0 100 4 2 2 0 000-4',
+  Close: 'M6 6l12 12M18 6L6 18',
+  Password: 'M5 11h14v10H5zM8 11V7a4 4 0 018 0v4',
+  Light: 'M12 8a4 4 0 100 8 4 4 0 000-8M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.500 17.500L19 19M19 5l-1.5 1.5M6.500 17.500L5 19',
+  Dark: 'M20 14A8 8 0 1110 4a6.500 6.500 0 0010 10z',
+  Auto: 'M3 5h18v12H3zM9 21h6M12 17v4',
   Profile: 'M12 3a5 5 0 100 10 5 5 0 000-10M4 21c0-4 4-6 8-6s8 2 8 6',
   Notifications: 'M6 16V10a6 6 0 0112 0v6l2 2H4zM10 21h4',
   Back: 'M19 12H5M11 6l-6 6 6 6',
@@ -102,7 +110,7 @@ function icon(name) {
 }
 const visited = []; // screens to return to with the back arrow
 const show = (name) => { tab = name; selected = null; render(); };
-const goTo = (name) => { if (name !== tab) visited.push(tab); show(name); };
+const goTo = (name) => { profileOpen = false; if (name !== tab) visited.push(tab); show(name); };
 const goBack = () => show(visited.pop() || 'Dashboard');
 const roleName = (role) => ({ admin: 'Owner', hr: 'HR', accounts: 'Accounts', teacher: 'Teacher' })[role];
 
@@ -217,15 +225,17 @@ async function staffPicker(...roles) {
   });
   return { id, node };
 }
-const themeCard = () => card('Appearance',
-  h('div', { class: 'themes', role: 'group', 'aria-label': 'Theme' }, ['light', 'dark', 'auto'].map((name) =>
-    h('button', { type: 'button', class: theme === name ? 'on' : '', 'aria-pressed': String(theme === name), onclick: () => {
-      theme = name;
-      try { localStorage.setItem('theme', name); } catch { /* private browsing */ }
-      applyTheme();
-      render();
-    } }, name[0].toUpperCase() + name.slice(1)))),
-  h('p', { class: 'hint' }, 'Auto follows Karachi time: dark from 6 pm to 6 am.'));
+const themeButtons = () => h('div', { class: 'themes', role: 'group', 'aria-label': 'Theme' }, ['Light', 'Dark', 'Auto'].map((label) => {
+  const name = label.toLowerCase();
+  return h('button', { type: 'button', class: theme === name ? 'on' : '', 'aria-pressed': String(theme === name), onclick: () => {
+    theme = name;
+    try { localStorage.setItem('theme', name); } catch { /* private browsing */ }
+    applyTheme();
+    render();
+  } }, icon(label), label);
+}));
+const autoHint = () => h('p', { class: 'hint' }, 'Auto follows Karachi time: dark from 6 pm to 6 am.');
+const themeCard = () => card('Appearance', themeButtons(), autoHint());
 
 const passwordCard = () => card('Change password', form('Change password', [
   field('Current password', 'current', { type: 'password', autocomplete: 'current-password' }),
@@ -464,16 +474,7 @@ const pages = {
   },
 
   async Profile() {
-    if (me.must_change_password) return [passwordCard(), card('Account', signOut())];
-    return [
-      card('My details', h('dl', { class: 'details' }, [
-        ['Name', me.name], ['Email', me.email], ['Role', roleName(me.role)], ['Designation', me.designation],
-        ['Phone', me.phone], ['Employee code', me.employee_code], ['Joining date', me.joining_date],
-      ].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v || '—'))))),
-      passwordCard(),
-      themeCard(),
-      card('Account', signOut()),
-    ];
+    return [passwordCard(), card('Account', signOut())];
   },
 };
 
@@ -504,9 +505,53 @@ function loginPage() {
 const message = () => flash && h('div', { class: `message ${flash.error ? 'error' : ''}`, role: 'status' }, flash.text);
 
 const tabsFor = () => ['Dashboard', 'Attendance', 'Leaves', 'Timetable', 'Salary', 'Notices',
-  is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Notifications', 'Profile'].filter(Boolean);
+  is('admin', 'hr', 'accounts') && 'Staff', is('admin') && 'Settings', 'Notifications'].filter(Boolean);
 
 const signOut = () => h('button', { type: 'button', class: 'signout', onclick: () => act(async () => { await api('/logout', {}); me = null; }, undefined, 'Signing out…', 600) }, 'Sign out');
+
+// The profile panel that slides in from the right.
+function closeProfile() {
+  profileOpen = false;
+  document.querySelector('.drawer-back')?.remove();
+}
+function openProfile() {
+  profileOpen = true;
+  passwordOpen = false;
+  root.append(drawer());
+  document.querySelector('.drawer .close').focus();
+}
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && profileOpen) closeProfile(); });
+
+const section = (title, ...body) => h('section', {}, h('h3', {}, title), ...body);
+const link = (name, label, onclick, extra) => h('button', { type: 'button', class: 'link', onclick }, icon(name), label, extra);
+
+function drawer() {
+  const manages = is('admin', 'hr', 'accounts');
+  const password = h('div', { class: passwordOpen ? '' : 'hidden' }, passwordCard());
+  return h('div', { class: 'drawer-back', onclick: (e) => { if (e.target === e.currentTarget) closeProfile(); } },
+    h('aside', { class: 'drawer', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Profile' },
+      h('div', { class: 'drawer-head' }, h('h2', {}, 'Profile'),
+        h('button', { type: 'button', class: 'close', 'aria-label': 'Close profile', onclick: closeProfile }, icon('Close'))),
+      h('div', { class: 'drawer-body' },
+        message(),
+        h('div', { class: 'who' }, h('span', { class: 'initial' }, me.name.slice(0, 1).toUpperCase()),
+          h('div', {}, h('b', {}, me.name), h('span', {}, me.email), h('span', { class: 'tag' }, roleName(me.role)))),
+        section('Appearance', themeButtons(), autoHint()),
+        section('My details', h('dl', { class: 'details' }, [
+          ['Designation', me.designation], ['Phone', me.phone], ['Employee code', me.employee_code], ['Joining date', me.joining_date],
+        ].map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v || '—'))))),
+        section('School', h('p', { class: 'box' }, settings.school_name)),
+        section('Admins', admins.map((a) => h('p', { class: 'person' }, h('b', {}, a.name), h('span', {}, a.email))),
+          me.role === 'teacher' && h('p', { class: 'hint' }, 'Forgot your password? Ask an admin to set a new one.')),
+        manages && section('Staff', link('Staff', 'View staff', () => goTo('Staff'))),
+        section('Privacy and security', link('Password', 'Change password', () => {
+          passwordOpen = !passwordOpen;
+          password.classList.toggle('hidden', !passwordOpen);
+        }), password),
+        section('My activity', link('Attendance', 'My attendance', () => goTo('Attendance')),
+          link('Leaves', 'My leaves', () => goTo('Leaves')))),
+      h('div', { class: 'drawer-foot' }, signOut())));
+}
 
 // The left navbar around a page: school on top, menu in the middle, notifications and profile below.
 const frame = (...content) => {
@@ -516,18 +561,19 @@ const frame = (...content) => {
       h('div', { class: 'brand' }, h('img', { src: '/img/logo.jpg', alt: '' }),
         h('div', {}, h('h1', {}, settings.school_name), h('span', {}, 'Teacher Portal'))),
       h('div', { class: 'menu' }, !me.must_change_password && tabsFor()
-        .filter((t) => t !== 'Notifications' && t !== 'Profile')
+        .filter((t) => t !== 'Notifications')
         .map((t) => item(t, icon(t), t))),
       h('div', { class: 'account' },
         !me.must_change_password && item('Notifications', icon('Notifications'), h('span', { class: 'label' }, 'Notifications'),
           unread > 0 && h('span', { class: 'badge', 'aria-label': `${unread} new` }, String(unread))),
-        item('Profile', h('span', { class: 'avatar' }, icon('Profile')),
+        !me.must_change_password && h('button', { type: 'button', title: 'Profile', 'aria-haspopup': 'dialog', onclick: openProfile },
+          h('span', { class: 'avatar' }, me.name.slice(0, 1).toUpperCase()),
           h('span', { class: 'label' }, h('b', {}, me.name), h('small', {}, roleName(me.role)))))),
     h('main', {},
       (tab !== 'Dashboard' || visited.length > 0) && !me.must_change_password && h('div', { class: 'page-head' },
         h('button', { type: 'button', class: 'back', title: 'Back', 'aria-label': 'Back to the previous screen', onclick: goBack }, icon('Back')),
         tab !== 'Dashboard' && h('h2', { class: 'page-title' }, tab)),
-      content.flat()))];
+      content.flat())), profileOpen && !me.must_change_password && drawer()].filter(Boolean);
 };
 
 let drawing = 0;
@@ -540,12 +586,12 @@ async function render() {
     root.replaceChildren(...frame(skeleton()));
   }
   try {
-    ({ user: me, settings, unread } = await api('/me'));
+    ({ user: me, settings, unread, admins } = await api('/me'));
   } catch {
     me = null;
   }
   if (mine !== drawing) return;
-  if (!me) { selected = null; drawn = null; visited.length = 0; root.replaceChildren(loginPage()); flash = null; return; }
+  if (!me) { profileOpen = false; selected = null; drawn = null; visited.length = 0; root.replaceChildren(loginPage()); flash = null; return; }
 
   const tabs = tabsFor();
   if (me.must_change_password) tab = 'Profile';

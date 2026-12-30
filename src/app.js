@@ -117,6 +117,7 @@ function createApp(db) {
   );
   api.get('/me', (req, res) => res.json({
     user: publicUser(req.user), settings: getSettings(db), unread: inbox(req.user.id).filter((n) => !n.seen).length,
+    admins: all("SELECT name, email FROM users WHERE role = 'admin' AND active = 1 ORDER BY name"),
   }));
   api.post('/password', (req, res) => {
     const { current, next: password, confirm } = req.body;

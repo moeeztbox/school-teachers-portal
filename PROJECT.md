@@ -17,7 +17,8 @@ The school is **National Public High School** and the portal is called **Teacher
 Keep new screens in this style.
 
 - Themes: Light (default), Dark, and Auto (dark 18:00 to 06:00 Karachi time). The choice is saved on the device. Use the colour variables in `public/styles.css` so new screens work in both.
-- Sign out is red and lives on the Profile page only.
+- Sign out is red and lives at the bottom of the Profile panel only.
+- The Profile panel follows the layout of the profile panel in Get Work Done (the owner's reference), in this school's colours.
 
 - Images: `public/img/logo.jpg` (school logo) and `public/img/school.jpg` (school building), both supplied by the owner.
 - Colours come from the logo: navy `#2e3192`, blue `#0b87c9`, yellow `#ffe500`, white. They are set at the top of `public/styles.css`.
@@ -72,7 +73,7 @@ The code also supports two more roles, `hr` and `accounts`. No account uses them
 | Salary | Payslips with print / save as PDF; monthly salary; generate payslips |
 | Notices | Notices for all staff and this year's holidays; owner and HR send a notice to everyone or one person |
 | Notifications | Everything sent to all staff or to you, including leave decisions; the navbar shows the unread count |
-| Profile | My details, change password (new one typed twice), Light / Dark / Auto theme |
+| Profile (panel from the right) | Name, email and role; theme; my details; school; admins to contact; change password; shortcuts; Sign out at the bottom |
 | Staff | Staff list and accounts (hidden from teachers) |
 | Settings | School settings, leave policy, holidays, theme (owner only) |
 
@@ -141,7 +142,7 @@ How to run it, and what to do before real use, is in [README.md](README.md).
 
 ## Reference
 
-The owner shared https://getworkdone.duckdns.org:8444/admin/settings as an example of settings an organization may need. It needs a sign-in and has **not been reviewed yet**.
+The owner shared https://getworkdone.duckdns.org:8444/admin/settings as an example of settings an organization may need. Reviewed 2026-12-30 in the owner's Chrome. Its profile panel has been followed. Its profile also has email notification switches and signed-in devices, which this portal does not have. Its settings page has organization name and timezone, start time, a leave policy editor (notice and supporting documents, working week, holidays, change dates) and an HR system connection; only the parts listed above exist here.
 
 ## Not built yet
 
@@ -175,6 +176,7 @@ Newest first. Write the date, where the work was done, and what changed.
 
 | Date | Where | Change |
 |---|---|---|
+| 2026-12-30 | Windows computer | Profile became a panel like the reference site |
 | 2026-12-30 | Windows computer | Logo, notifications and profile moved into the left navbar; Sign out moved into Profile |
 | 2026-12-30 | Windows computer | Profile page, password typed twice, themes, red sign out, notifications, admin-set passwords, leave policy and holiday settings |
 | 2026-12-30 | Windows computer | Graphs got scales and gridlines and cover six months; demo figures vary |
